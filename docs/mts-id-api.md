@@ -1,0 +1,121 @@
+# MTS «Мобильный ID» (Mobile ID) — API reference
+
+A distilled, structured reference for the MTS Mobile ID identity API, used as the source of truth for
+the `MtsIdNet` SDK. Mobile ID extends the GSMA **Mobile Connect** API and is built on **OAuth 2.0 +
+OpenID Connect**. You register to receive a `client_id` and publish your JWKS.
+
+> `client_secret`/private key let anyone act as you — keep them server-side, never expose them, and
+> only send signed requests server-to-server.
+
+## 1. Services & scopes
+
+| Service | Scopes (with `openid`) | Data returned |
+|---|---|---|
+| Authentication | `mc_authn` | phone number (as `sub` link only) |
+| Identity — basic | `mc_identity_basic` | name, birth date, gender, e-mail |
+| Identity — standard | `mc_identity_basic_address` | basic + postal address |
+| Identity — full | `mc_identity_full` | standard + passport data |
+| KYC verification | `mc_kyc_plain` | standard + passport data |
+
+`scope` is always `openid` + exactly one tariff scope, e.g. `"openid mc_authn"`.
+
+## 2. Authentication schemes
+
+- **SI (Server Initiated)** — the user stays on the SP; the SP drives all gateway interaction. **This is
+  the supported integration mode.** The SP must publish JWKS.
+- **Seamless (HHE)** — no push/SMS; the network confirms the number via HTTP Header Enrichment. Use
+  `acr_values=2`; the id_token carries `amr=SEAM_OK`. The SP must be able to redirect the user's browser
+  to the enrichment URL (`hhe_uri`).
+- **DI (Device Initiated)** — redirect-based; not used here.
+
+Confirmation methods (best-effort, by `acr_values` priority): SIM push → USSD → SMS-OTP. `amr` in the
+id_token reports which one completed: `SEAM_OK`, `SIM_OK`, `USSD_OK`, `SMS_OTP`.
+
+## 3. Base URLs & endpoints
+
+Base (production, and the request-object `aud`): **`https://idgw.mobileid.mts.ru`**
+
+| Method & path | Purpose |
+|---|---|
+| `POST /oidc/si-authorize` | Start server-initiated authentication (send the signed request object). |
+| `GET  /oidc/jwks` | MTS public keys to verify the `id_token`. |
+| `GET  /.well-known/openid-configuration` | OIDC discovery (contains `jwks_uri`). |
+| `POST /oidc/premiuminfo` | Fetch identity/premium data with the access token. |
+| `POST {smsotp_endpoint}` | Submit the user's SMS code (dynamic URL from the SMS-OTP notification). |
+| `GET  {hhe_uri}` | Seamless header-enrichment redirect target. |
+
+**SP-hosted callbacks** (registered with Mobile ID; it calls them with
+`Authorization: bearer {client_notification_token}` — verify it):
+
+| Endpoint | Purpose |
+|---|---|
+| `notification_uri` | Final result: `{ auth_req_id, access_token, token_type, id_token, expires_in, correlation_id }`. Respond `204`. |
+| `sms_otp_notification_uri` | SMS fallback: `{ auth_req_id, smsotp_endpoint, correlation_id, send: { verify_code } }`. Respond `200`. |
+
+## 4. SI flow (push, with SMS fallback)
+
+1. User enters their phone on the SP.
+2. SP → `POST /oidc/si-authorize` with the **signed request object** (§5).
+3. Mobile ID fetches the SP's `sig` public key (JWKS) and verifies the request signature.
+4. Mobile ID responds `{ auth_req_id, expires_in, correlation_id }`.
+5. Mobile ID pushes a confirmation to the user (SIM push); user approves.
+6. **If push fails →** Mobile ID sends an SMS and POSTs `sms_otp_notification_uri`; SP collects the code
+   and `POST {smsotp_endpoint} { "verify_code": "8492" }`.
+7. Mobile ID POSTs `notification_uri` with the `id_token`.
+8. SP validates the `id_token` (§6), reads `sub`, links it to the user, responds `204`.
+
+Seamless variant: set `acr_values=2`, get back `hhe_uri`, redirect the user there; the rest is identical
+and `amr=SEAM_OK`.
+
+## 5. The request object (`request` parameter)
+
+A compact **JWT signed RS256 with the SP's private key**; `kid` matches the SP's published JWKS key.
+Header: `{ "alg": "RS256", "kid": "<kid>", "typ": "JWT" }`. Payload claims:
+
+| Claim | Required | Value |
+|---|---|---|
+| `response_type` | yes | `mc_si_async_code` (only value) |
+| `client_id` | yes | SP client id |
+| `scope` | yes | `openid` + tariff scope (matches the outer request) |
+| `version` | yes | `mc_si_r2_v1.0` (only value) |
+| `nonce` | yes | unique per request (UUID4 recommended, ≤255); echoed in id_token |
+| `login_hint` | yes | `MSISDN:79123456789` or `ENCR_MSISDN:<base64url>` |
+| `acr_values` | yes | priority list: `2` (seamless/push/USSD/SMS), `3` (push-PIN) |
+| `iss` | yes | = `client_id` |
+| `aud` | yes | `https://idgw.mobileid.mts.ru` |
+| `notification_uri` | yes | SP HTTPS result endpoint (must match registration) |
+| `client_notification_token` | yes | bearer token MTS presents on callbacks |
+| `correlation_id` | no | end-to-end transaction id (UUID4, ≤255) |
+
+The **outer** `/si-authorize` body repeats `{ client_id, response_type, scope, request, correlation_id }`.
+
+## 6. The id_token & its validation
+
+A JWT signed by MTS (`alg=RS256`, `kid`, `typ=JWT`). Key payload claims: `sub` (stable subscriber id),
+`iss` (`https://idgw.mobileid.mts.ru`), `aud` (client id), `azp`, `nonce`, `acr`, `amr`, `exp`, `iat`,
+`auth_time`, `at_hash`, `hashed_login_hint`, `displayed_data`.
+
+**Validate before trusting it:**
+
+1. Fetch the MTS `sig` key from `/oidc/jwks` (or `jwks_uri` in discovery) by the token's `kid`; verify
+   the RS256 signature.
+2. `iss` equals the Mobile ID base URL.
+3. `aud` contains your `client_id`; if `aud` is an array and `azp` is present, `azp == client_id`.
+4. Current time `< exp`.
+5. `nonce` equals the request's `nonce`.
+6. `acr` is one of the requested `acr_values`.
+7. If using the `access_token`: `at_hash` = base64url(first half of SHA-256 of the access token).
+
+**Link `sub`** (not the phone number) to the user's account — MTS rotates `sub` if the number changes
+owner.
+
+## 7. Errors
+
+OAuth2-style: HTTP status + `{ "error": "...", "error_description": "..." }`. Common: `400 invalid_request`
+for a missing/invalid `notification_uri`, `client_notification_token`, malformed/invalid request
+signature, etc.
+
+---
+
+*Distilled from the MTS Mobile ID API documentation. See the upstream portal for the authoritative
+contract, identity/KYC data schemas, and `premiuminfo` response fields.*

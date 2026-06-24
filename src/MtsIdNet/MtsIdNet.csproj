@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net8.0;net10.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PackageId>MtsIdNet</PackageId>
+    <Description>Dependency-light .NET SDK for the MTS "Mobile ID" (Мобильный ID) OIDC/OAuth2 identity API: build the signed si-authorize request object, publish your JWKS, drive the server-initiated (CIBA) authentication flow, handle SMS-OTP and result notifications, and validate the id_token.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon Condition="Exists('../../assets/icon.png')">icon.png</PackageIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MtsIdNet.Tests" />
+  </ItemGroup>
+
+  <!-- Polyfills for language features (records, init, required, CallerArgumentExpression) on older targets. -->
+  <ItemGroup>
+    <PackageReference Include="PolySharp" Version="1.15.0" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!--
+    System.Text.Json and HttpClient JSON helpers are in-box on net8.0+ but need packages on
+    netstandard2.0. These versions are a minimum floor (NuGet resolves upward), so we target the
+    lowest still-supported, security-patched LTS line to avoid forcing integrators onto newer
+    versions than they need. RS256 signing/verification uses the in-box System.Security.Cryptography,
+    so there is no JWT-library dependency.
+  -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
+    <PackageReference Include="System.Text.Json" Version="8.0.6" />
+    <PackageReference Include="System.Net.Http.Json" Version="8.0.1" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('../../assets/icon.png')">
+    <None Include="../../assets/icon.png" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+</Project>

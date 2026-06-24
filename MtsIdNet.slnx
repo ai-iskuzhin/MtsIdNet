@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MtsIdNet/MtsIdNet.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MtsIdNet.Tests/MtsIdNet.Tests.csproj" />
+    <Project Path="tests/MtsIdNet.Tests.Integration/MtsIdNet.Tests.Integration.csproj" />
+  </Folder>
+</Solution>

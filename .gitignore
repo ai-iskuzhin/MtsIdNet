@@ -1,0 +1,24 @@
+# Build output
+bin/
+obj/
+artifacts/
+
+# IDE
+.vs/
+.idea/
+*.user
+
+# Test / coverage
+[Tt]est[Rr]esults/
+*.trx
+coverage*.json
+coverage*.xml
+*.coverage
+
+# Secrets / local
+.env
+*.pem
+*.key
+
+# OS
+.DS_Store
