@@ -41,6 +41,16 @@ public sealed class MtsIdClientOptions
     /// </summary>
     public string DefaultAcrValues { get; init; } = MtsIdConstants.AcrValues.Standard;
 
+    /// <summary>
+    /// The RSA private key used to decrypt encrypted KYC (<c>kyc-match-split</c>) responses. Its public
+    /// half must be published in the SP's JWKS with <c>"use":"enc"</c>. Required only for KYC; leave null
+    /// for plain authentication/identity. KYC encryption (A256GCM) needs .NET 8+.
+    /// </summary>
+    public RSA? EncryptionKey { get; init; }
+
+    /// <summary>The key id (<c>kid</c>) of the <c>enc</c> key in the SP's published JWKS. Required when <see cref="EncryptionKey"/> is set.</summary>
+    public string? EncryptionKeyId { get; init; }
+
     /// <summary>Clock-skew tolerance allowed when validating id_token <c>exp</c>/<c>iat</c>. Defaults to 60s.</summary>
     public TimeSpan ClockSkew { get; init; } = TimeSpan.FromSeconds(60);
 

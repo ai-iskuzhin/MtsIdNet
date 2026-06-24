@@ -45,10 +45,11 @@ public sealed record MtsJsonWebKey
         return rsa;
     }
 
-    /// <summary>Builds a public <c>sig</c> JWK from an RSA key — for publishing the SP's JWKS that MTS fetches.</summary>
+    /// <summary>Builds a public JWK from an RSA key — for publishing the SP's JWKS that MTS fetches.</summary>
     /// <param name="rsa">The RSA key (only public parameters are exported).</param>
-    /// <param name="kid">The key id; must match the <c>kid</c> used to sign the request object.</param>
-    public static MtsJsonWebKey FromRsaPublicKey(RSA rsa, string kid)
+    /// <param name="kid">The key id; must match the <c>kid</c> used when signing/encrypting.</param>
+    /// <param name="use">Key use: <c>sig</c> (request signing) or <c>enc</c> (KYC). Defaults to <c>sig</c>.</param>
+    public static MtsJsonWebKey FromRsaPublicKey(RSA rsa, string kid, string use = "sig")
     {
         if (rsa is null)
         {
@@ -59,13 +60,18 @@ public sealed record MtsJsonWebKey
         return new MtsJsonWebKey
         {
             Kty = "RSA",
-            Use = "sig",
-            Alg = "RS256",
+            Use = use,
+            Alg = string.Equals(use, "enc", StringComparison.Ordinal) ? "RSA-OAEP" : "RS256",
             Kid = kid,
             N = Base64Url.Encode(p.Modulus!),
             E = Base64Url.Encode(p.Exponent!)
         };
     }
+
+    /// <summary>The first key with <c>"use":"enc"</c>, or the sole key if there is exactly one. Used for KYC encryption.</summary>
+    public static MtsJsonWebKey? FindEncryptionKey(MtsJsonWebKeySet set) =>
+        set.Keys.FirstOrDefault(k => string.Equals(k.Use, "enc", StringComparison.Ordinal))
+        ?? (set.Keys.Count == 1 ? set.Keys[0] : null);
 }
 
 /// <summary>A JSON Web Key Set (RFC 7517) — the <c>{ "keys": [ … ] }</c> document at a JWKS endpoint.</summary>

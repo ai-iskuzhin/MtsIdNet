@@ -4,6 +4,10 @@ A distilled, structured reference for the MTS Mobile ID identity API, used as th
 the `MtsIdNet` SDK. Mobile ID extends the GSMA **Mobile Connect** API and is built on **OAuth 2.0 +
 OpenID Connect**. You register to receive a `client_id` and publish your JWKS.
 
+> Service-provider flow diagrams: SI push
+> ([64141bab0694472cacfa678e.png](64141bab0694472cacfa678e.png)), seamless / HHE
+> ([63510e423eb5ce39722308d9.png](63510e423eb5ce39722308d9.png)).
+
 > `client_secret`/private key let anyone act as you — keep them server-side, never expose them, and
 > only send signed requests server-to-server.
 
@@ -109,7 +113,40 @@ A JWT signed by MTS (`alg=RS256`, `kid`, `typ=JWT`). Key payload claims: `sub` (
 **Link `sub`** (not the phone number) to the user's account — MTS rotates `sub` if the number changes
 owner.
 
-## 7. Errors
+## 7. Identity (premiuminfo) & verification (kyc-match-split)
+
+Both reuse the SI flow above; the `scope` selects the tariff, and the result notification carries an
+`access_token` to call the data endpoint.
+
+### 7.1 premiuminfo — identity data
+
+`POST /oidc/premiuminfo` with `Authorization: Bearer {access_token}`. Returns the user's identity claims
+for the granted scope (`mc_identity_basic` → name/birthdate/gender/email; `…_basic_address` adds the OIDC
+`address`; `…_full` adds passport data). Field names follow the OIDC standard claims.
+
+### 7.2 kyc-match-split — data verification
+
+Scope `mc_kyc_plain`. The SP publishes **two** keys — `sig` (request signing) and `enc` (decrypting the
+KYC response). The result notification additionally contains `jwks_uri` pointing at the **operator's**
+keys (its `enc` key, `alg=RSA-OAEP`).
+
+1. Take the operator's `enc` key from `jwks_uri`.
+2. JWE-encrypt the data body — `{ given_name, middle_name, family_name, birthdate, email }` — with
+   `alg=RSA-OAEP`, `enc=A256GCM`.
+3. `POST /oidc/kyc-match-split`, `Authorization: Bearer {access_token}`, `Content-Type: application/jwt`,
+   body = the compact JWE.
+4. The response is `Content-Type: application/jwt` (a JWE encrypted with the SP's `enc` key) plus an
+   `X-Claims` header. Decrypt it with the SP's `enc` private key.
+5. Body: `{ sub, given_name_match, family_name_match, … }`. Per-field status:
+
+   | Status | Meaning |
+   |---|---|
+   | `Y` | matched |
+   | `N-NA` | no match — operator has no such data |
+   | `N-AV` | no match — data available but differs |
+   | `N-AD` | no match — data available but access denied (user/operator policy) |
+
+## 8. Errors
 
 OAuth2-style: HTTP status + `{ "error": "...", "error_description": "..." }`. Common: `400 invalid_request`
 for a missing/invalid `notification_uri`, `client_notification_token`, malformed/invalid request

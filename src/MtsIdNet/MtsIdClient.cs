@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -51,9 +52,21 @@ public sealed class MtsIdClient
     /// <summary>The Mobile ID issuer/base URL (authority), used as the expected id_token issuer.</summary>
     public string Issuer => _options.BaseAddress.GetLeftPart(UriPartial.Authority);
 
-    /// <summary>Builds the SP's published JWKS (the public half of the signing key) for the SP's JWKS endpoint.</summary>
-    public MtsJsonWebKeySet BuildPublishedJwks() =>
-        MtsJsonWebKeySet.ForRsaPublicKey(_options.SigningKey, _options.SigningKeyId);
+    /// <summary>
+    /// Builds the SP's published JWKS for the SP's JWKS endpoint: the public <c>sig</c> key (request
+    /// signing) and, when an <see cref="MtsIdClientOptions.EncryptionKey"/> is configured, the public
+    /// <c>enc</c> key (KYC).
+    /// </summary>
+    public MtsJsonWebKeySet BuildPublishedJwks()
+    {
+        var keys = new List<MtsJsonWebKey> { MtsJsonWebKey.FromRsaPublicKey(_options.SigningKey, _options.SigningKeyId, "sig") };
+        if (_options.EncryptionKey is not null && !string.IsNullOrEmpty(_options.EncryptionKeyId))
+        {
+            keys.Add(MtsJsonWebKey.FromRsaPublicKey(_options.EncryptionKey, _options.EncryptionKeyId!, "enc"));
+        }
+
+        return new MtsJsonWebKeySet { Keys = keys };
+    }
 
     /// <summary>
     /// Starts a server-initiated authentication: builds the signed request object and POSTs
@@ -111,6 +124,134 @@ public sealed class MtsIdClient
         }
 
         return Deserialize<MtsJsonWebKeySet>(MtsIdConstants.JwksPath, status, payload)!;
+    }
+
+    /// <summary>Fetches a JWKS from an absolute URL — e.g. the operator's <c>enc</c> keys at the <c>jwks_uri</c> in a KYC notification.</summary>
+    /// <param name="jwksUri">The absolute JWKS URL.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    public async Task<MtsJsonWebKeySet> GetJwksAsync(Uri jwksUri, CancellationToken cancellationToken = default)
+    {
+        if (jwksUri is null)
+        {
+            throw new ArgumentNullException(nameof(jwksUri));
+        }
+
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Get, jwksUri);
+        httpRequest.Headers.UserAgent.ParseAdd(UserAgent);
+
+        var (status, payload) = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
+        if (!status.IsSuccess())
+        {
+            throw ToApiException(jwksUri.AbsolutePath, status, payload);
+        }
+
+        return Deserialize<MtsJsonWebKeySet>(jwksUri.AbsolutePath, status, payload)!;
+    }
+
+    /// <summary>Fetches the OpenID Connect discovery document (<c>/.well-known/openid-configuration</c>).</summary>
+    public async Task<MtsOpenIdConfiguration> GetOpenIdConfigurationAsync(CancellationToken cancellationToken = default)
+    {
+        var uri = new Uri(_options.BaseAddress, MtsIdConstants.OpenIdConfigurationPath);
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Get, uri);
+        httpRequest.Headers.UserAgent.ParseAdd(UserAgent);
+
+        var (status, payload) = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
+        if (!status.IsSuccess())
+        {
+            throw ToApiException(MtsIdConstants.OpenIdConfigurationPath, status, payload);
+        }
+
+        return Deserialize<MtsOpenIdConfiguration>(MtsIdConstants.OpenIdConfigurationPath, status, payload)!;
+    }
+
+    /// <summary>
+    /// Fetches the user's identity data via <c>POST /oidc/premiuminfo</c> with the access token from the
+    /// notification. The returned fields depend on the granted scope; unmapped fields are in
+    /// <see cref="PremiumInfo.Raw"/>.
+    /// </summary>
+    /// <param name="accessToken">The access token from <see cref="MtsNotification.AccessToken"/>.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    public async Task<PremiumInfo> GetPremiumInfoAsync(string accessToken, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(accessToken))
+        {
+            throw new ArgumentException("accessToken is required.", nameof(accessToken));
+        }
+
+        var uri = new Uri(_options.BaseAddress, MtsIdConstants.PremiumInfoPath);
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, uri)
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json")
+        };
+        httpRequest.Headers.UserAgent.ParseAdd(UserAgent);
+        httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+
+        var (status, payload) = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
+        if (!status.IsSuccess())
+        {
+            throw ToApiException(MtsIdConstants.PremiumInfoPath, status, payload);
+        }
+
+        return Deserialize<PremiumInfo>(MtsIdConstants.PremiumInfoPath, status, payload)!;
+    }
+
+    /// <summary>
+    /// Verifies user data against the operator (<c>POST /oidc/kyc-match-split</c>, scope <c>mc_kyc_plain</c>).
+    /// The request is JWE-encrypted with the operator's <c>enc</c> key and the response is decrypted with the
+    /// SP's <see cref="MtsIdClientOptions.EncryptionKey"/>. Requires .NET 8+ (A256GCM).
+    /// </summary>
+    /// <param name="accessToken">The access token from the KYC notification.</param>
+    /// <param name="data">The user data to verify.</param>
+    /// <param name="operatorEncryptionKeys">The operator JWKS from the notification's <c>jwks_uri</c> (must contain an <c>enc</c> key).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    public async Task<KycMatchResult> KycMatchAsync(
+        string accessToken, KycMatchRequest data, MtsJsonWebKeySet operatorEncryptionKeys, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(accessToken))
+        {
+            throw new ArgumentException("accessToken is required.", nameof(accessToken));
+        }
+
+        if (data is null)
+        {
+            throw new ArgumentNullException(nameof(data));
+        }
+
+        if (_options.EncryptionKey is null)
+        {
+            throw new InvalidOperationException("MtsIdClientOptions.EncryptionKey must be configured to decrypt KYC responses.");
+        }
+
+        var operatorKey = (operatorEncryptionKeys is not null ? MtsJsonWebKey.FindEncryptionKey(operatorEncryptionKeys) : null)
+            ?? throw new ArgumentException("The operator JWKS does not contain an 'enc' key.", nameof(operatorEncryptionKeys));
+
+        string requestJwe;
+        using (var operatorRsa = operatorKey.ToRsa())
+        {
+            requestJwe = Jwe.Encrypt(JsonSerializer.Serialize(data, MtsIdJson.Options), operatorRsa);
+        }
+
+        var uri = new Uri(_options.BaseAddress, MtsIdConstants.KycMatchPath);
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, uri)
+        {
+            Content = new StringContent(requestJwe, Encoding.ASCII, "application/jwt")
+        };
+        httpRequest.Headers.UserAgent.ParseAdd(UserAgent);
+        httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+
+        var (status, payload) = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
+        if (!status.IsSuccess())
+        {
+            throw ToApiException(MtsIdConstants.KycMatchPath, status, payload);
+        }
+
+        if (string.IsNullOrWhiteSpace(payload))
+        {
+            throw new MtsIdProtocolException($"MTS Mobile ID {MtsIdConstants.KycMatchPath} returned an empty body.", status);
+        }
+
+        var decrypted = Jwe.Decrypt(payload, _options.EncryptionKey);
+        return KycMatchResult.FromJson(Jwe.ParseJson(decrypted));
     }
 
     private async Task<TResponse> PostJsonAsync<TResponse>(Uri uri, IReadOnlyDictionary<string, object?> body, CancellationToken cancellationToken)

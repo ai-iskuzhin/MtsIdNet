@@ -12,7 +12,7 @@ public static class IdTokenValidator
 {
     /// <summary>Validates <paramref name="idToken"/> with the MTS public <paramref name="keys"/> and returns its claims.</summary>
     /// <param name="idToken">The compact id_token JWT.</param>
-    /// <param name="keys">The MTS JWKS (fetch via <see cref="MtsIdClient.GetJwksAsync"/>).</param>
+    /// <param name="keys">The MTS JWKS (fetch via <c>MtsIdClient.GetJwksAsync</c>).</param>
     /// <param name="parameters">The expectations from the original request.</param>
     /// <param name="now">Current time (for testing); defaults to <see cref="DateTimeOffset.UtcNow"/>.</param>
     public static IdToken Validate(

@@ -24,6 +24,12 @@ public static class MtsIdConstants
     /// <summary>Relative path of the OpenID Connect discovery document.</summary>
     public const string OpenIdConfigurationPath = "/.well-known/openid-configuration";
 
+    /// <summary>Relative path of the identity-data (premiuminfo) endpoint.</summary>
+    public const string PremiumInfoPath = "/oidc/premiuminfo";
+
+    /// <summary>Relative path of the KYC data-verification endpoint.</summary>
+    public const string KycMatchPath = "/oidc/kyc-match-split";
+
     /// <summary>OIDC scopes recognised by Mobile ID. Combine <see cref="OpenId"/> with one tariff scope.</summary>
     public static class Scopes
     {

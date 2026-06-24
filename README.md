@@ -1,118 +1,151 @@
 <h1>MtsIdNet</h1>
 
-<p>Dependency-light .NET SDK for the <strong>MTS «Мобильный ID» (Mobile ID)</strong> OIDC/OAuth2 identity API — build the signed <code>si-authorize</code> request object, publish your JWKS, drive the server-initiated (CIBA) authentication flow, handle SMS-OTP and result notifications, and validate the <code>id_token</code>.</p>
+<p><em>Read this in <a href="./README.en.md">English</a>.</em></p>
+
+<p>Лёгкий .NET SDK для API <strong>МТС «Мобильный ID» (Mobile ID)</strong> (OIDC/OAuth2): формирование подписанного объекта <code>request</code> для <code>si-authorize</code>, публикация JWKS, серверная (CIBA) аутентификация, обработка SMS-OTP и итоговых нотификаций, валидация <code>id_token</code>, получение данных пользователя (<code>premiuminfo</code>) и верификация (<code>kyc-match-split</code>).</p>
 
 <p>
   <img src="https://img.shields.io/badge/targets-netstandard2.0%20%7C%20net8.0%20%7C%20net10.0-512BD4?logo=dotnet&style=flat-square" alt="Targets" />
   <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="License" />
 </p>
 
-Only dependency is `System.Text.Json`; RS256 signing/verification and JWKS use the in-box `System.Security.Cryptography`, so there is **no `Microsoft.IdentityModel` chain** to pull in.
+Единственная зависимость — `System.Text.Json`. Подпись/проверка RS256, JWKS и шифрование JWE (KYC) сделаны на встроенном `System.Security.Cryptography`, без цепочки `Microsoft.IdentityModel`.
 
-## Install
+## Установка
 
 ```bash
 dotnet add package MtsIdNet
 ```
 
-## How the flow works
+## Как устроен поток
 
-Mobile ID's "Аутентификация" is **server-initiated (SI / CIBA)**: your backend talks to the gateway and the user stays on your site. There are two asynchronous callbacks **you host** and Mobile ID calls back:
+«Аутентификация» Mobile ID работает по схеме **Server Initiated (SI / CIBA)**: ваш бэкенд общается со шлюзом, пользователь остаётся у вас. Есть два асинхронных коллбэка, **которые размещаете вы**, а Mobile ID их вызывает:
 
-1. You build a **signed request object** (RS256 JWT) and POST it to `/oidc/si-authorize`.
-2. Mobile ID verifies the signature against **your published JWKS**, then pushes a confirmation (or SMS) to the user.
-3. If it falls back to SMS, Mobile ID POSTs your `sms_otp_notification_uri`; you collect the code and submit it to the dynamic verify endpoint.
-4. On success Mobile ID POSTs your `notification_uri` with an **`id_token`**; you validate it and read `sub`.
+1. Вы формируете **подписанный объект `request`** (JWT, RS256) и отправляете `POST /oidc/si-authorize`.
+2. Mobile ID проверяет подпись по **вашему опубликованному JWKS** и отправляет пользователю push (или SMS).
+3. При откате на SMS Mobile ID вызывает ваш `sms_otp_notification_uri`; вы запрашиваете код и отправляете его на динамический endpoint проверки.
+4. При успехе Mobile ID вызывает ваш `notification_uri` с **`id_token`**; вы его валидируете и читаете `sub`.
 
-## Quick start
+## Быстрый старт
 
-### 1. Configure (once)
+### 1. Конфигурация
 
 ```csharp
 using System.Security.Cryptography;
 using MtsIdNet;
 
-// Your RS256 key pair. Load the private key however you store it (PEM on net8.0+ shown).
-var signingKey = RSA.Create();
-signingKey.ImportFromPem(File.ReadAllText("sp-private.pem"));
+// Ваша пара RSA-ключей. На net8.0+ можно загрузить из PEM:
+var signingKey = MtsKeys.RsaFromPem(File.ReadAllText("sp-private.pem"));
 
 var options = new MtsIdClientOptions
 {
-    ClientId = "mts_test_service",            // issued by Mobile ID
+    ClientId = "mts_test_service",            // выдаётся при регистрации
     SigningKey = signingKey,
-    SigningKeyId = "rsa_kid",                  // must match the kid in your published JWKS
+    SigningKeyId = "rsa_kid",                  // должен совпадать с kid в вашем JWKS
     NotificationUri = "https://service-provider.io/notification_uri/",
-    // BaseAddress defaults to https://idgw.mobileid.mts.ru
+    // BaseAddress по умолчанию https://idgw.mobileid.mts.ru
+    // EncryptionKey / EncryptionKeyId — нужны только для KYC (см. ниже)
 };
 
 var client = new MtsIdClient(httpClient, options);
 ```
 
-### 2. Publish your JWKS
+### 2. Публикация JWKS
 
-Expose this JSON at the JWKS URL you registered with Mobile ID so it can verify your request object:
+Отдавайте этот JSON по адресу JWKS, который вы зарегистрировали, чтобы Mobile ID мог проверить подпись `request` (и зашифровать KYC, если задан `enc`-ключ):
 
 ```csharp
 string jwksJson = client.BuildPublishedJwks().ToJson();
-// -> { "keys": [ { "kty":"RSA","use":"sig","alg":"RS256","kid":"rsa_kid","n":"…","e":"AQAB" } ] }
 ```
 
-### 3. Start authentication
+### 3. Запуск аутентификации
 
 ```csharp
 var result = await client.SiAuthorizeAsync(new RequestObjectParameters
 {
     Scope = $"{MtsIdConstants.Scopes.OpenId} {MtsIdConstants.Scopes.Authn}",
     LoginHint = RequestObjectParameters.ForMsisdn("+7 915 000 00 00"),
-    ClientNotificationToken = Guid.NewGuid().ToString(),   // verify this bearer on your callbacks
+    ClientNotificationToken = Guid.NewGuid().ToString(),   // проверяйте этот bearer в коллбэках
 });
 
-// Persist these by auth_req_id — you need them to validate the id_token later:
+// Сохраните по auth_req_id — понадобится для валидации id_token:
 //   result.Request.Nonce, result.Request.CorrelationId, result.Request.AcrValues, result.Request.Scope
-//   result.Response.AuthReqId, result.Response.ExpiresIn
+//   result.Response.AuthReqId, result.Response.ExpiresIn, result.Response.HheUri (для seamless)
 ```
 
-### 4. (Optional) SMS-OTP fallback
+### 4. Откат на SMS-OTP (опционально)
 
-When Mobile ID POSTs your `sms_otp_notification_uri`, parse it and submit the user's code:
+Когда Mobile ID вызовет ваш `sms_otp_notification_uri`:
 
 ```csharp
 var sms = JsonSerializer.Deserialize<MtsSmsOtpNotification>(requestBody)!;
-await client.VerifySmsCodeAsync(sms.SmsOtpEndpoint!, userEnteredCode);
+await client.VerifySmsCodeAsync(sms.SmsOtpEndpoint!, codeFromUser);
 ```
 
-### 5. Handle the result notification & validate the id_token
+### 5. Итоговая нотификация и валидация id_token
 
-When Mobile ID POSTs your `notification_uri` (`Authorization: bearer {client_notification_token}` — verify it):
+Когда Mobile ID вызовет ваш `notification_uri` (`Authorization: bearer {client_notification_token}` — проверьте его):
 
 ```csharp
 var note = JsonSerializer.Deserialize<MtsNotification>(requestBody)!;
 
-var jwks = await client.GetJwksAsync();   // cache this
+var jwks = await client.GetJwksAsync();   // кешируйте
 var idToken = IdTokenValidator.Validate(note.IdToken!, jwks, new IdTokenValidationParameters
 {
     ExpectedIssuer = client.Issuer,
     ExpectedClientId = options.ClientId,
-    ExpectedNonce = storedNonceForAuthReqId,
-    ExpectedAcrValues = storedAcrValuesForAuthReqId,
+    ExpectedNonce = nonceByAuthReqId,
+    ExpectedAcrValues = acrValuesByAuthReqId,
 });
 
-// Link idToken.Subject (sub) to your user account — never the phone number.
+// Связывайте idToken.Subject (sub) с аккаунтом пользователя — не номер телефона.
 ```
 
-## Error model
+## Данные пользователя — premiuminfo
 
-All errors derive from `MtsIdException`:
+С токеном доступа из нотификации (scope `mc_identity_*`):
 
-- `MtsIdTransportException` — network/TLS/timeout, no usable response.
-- `MtsIdApiException` — an OAuth2 error from the gateway (`Error`, `ErrorDescription`, `StatusCode`).
-- `MtsIdProtocolException` — a response that couldn't be parsed.
-- `MtsIdTokenValidationException` — the id_token failed signature or claim validation.
+```csharp
+PremiumInfo info = await client.GetPremiumInfoAsync(note.AccessToken!);
+// info.GivenName, info.FamilyName, info.Birthdate, info.Email, info.Address, info.Raw
+```
 
-## Targets
+## Верификация — kyc-match-split (требует .NET 8+)
 
-`netstandard2.0` (covers .NET Framework 4.6.1+ and .NET Core 2.0+), `net8.0`, `net10.0`. On `netstandard2.0`, load your RSA key via `ImportParameters`/a PEM parser of your choice (`RSA.ImportFromPem` is net5.0+).
+Сверка введённых данных с данными оператора (scope `mc_kyc_plain`). Запрос шифруется `enc`-ключом оператора (из `jwks_uri` в KYC-нотификации), ответ расшифровывается вашим `EncryptionKey`:
 
-## License
+```csharp
+var options = new MtsIdClientOptions
+{
+    // ... + KYC-ключ:
+    EncryptionKey = MtsKeys.RsaFromPem(File.ReadAllText("sp-enc-private.pem")),
+    EncryptionKeyId = "enc_kid",
+};
 
-MIT — see [LICENSE](./LICENSE).
+var operatorJwks = await client.GetJwksAsync(new Uri(kycNotification.JwksUri!));
+KycMatchResult match = await client.KycMatchAsync(note.AccessToken!, new KycMatchRequest
+{
+    GivenName = "ИВАН", MiddleName = "ИВАНОВИЧ", FamilyName = "ИВАНОВ", Birthdate = "1995-11-28",
+}, operatorJwks);
+
+// match.GivenName == MtsMatchStatus.Match, match.Birthdate == MtsMatchStatus.NotMatchAvailable, …
+```
+
+> Шифрование JWE `A256GCM` требует `System.Security.Cryptography.AesGcm` (net8.0+). На netstandard2.0 методы KYC бросают `PlatformNotSupportedException`.
+
+## Модель ошибок
+
+Все исключения наследуют `MtsIdException`:
+
+- `MtsIdTransportException` — сеть/TLS/таймаут, ответа нет.
+- `MtsIdApiException` — ошибка OAuth2 от шлюза (`Error`, `ErrorDescription`, `StatusCode`).
+- `MtsIdProtocolException` — ответ не удалось разобрать.
+- `MtsIdTokenValidationException` — id_token не прошёл проверку.
+
+## Целевые платформы
+
+`netstandard2.0` (.NET Framework 4.6.1+ и .NET Core 2.0+), `net8.0`, `net10.0`. На `netstandard2.0` загрузите RSA-ключ через `RSAParameters` (`MtsKeys.RsaFromPem` и KYC доступны на net8.0+).
+
+## Лицензия
+
+MIT — см. [LICENSE](./LICENSE).
