@@ -1,13 +1,25 @@
-<h1>MtsIdNet</h1>
-
-<p><em>Читать на <a href="./README.md">русском</a>.</em></p>
-
-<p>.NET SDK for the <strong>MTS «Мобильный ID» (Mobile ID)</strong> OIDC/OAuth2 identity API — build the signed <code>si-authorize</code> request object, publish your JWKS, drive the server-initiated (CIBA) authentication flow, handle SMS-OTP and result notifications, validate the <code>id_token</code>, fetch identity data (<code>premiuminfo</code>), and verify it (<code>kyc-match-split</code>).</p>
-
-<p>
-  <img src="https://img.shields.io/badge/targets-netstandard2.0%20%7C%20net8.0%20%7C%20net10.0-512BD4?logo=dotnet&style=flat-square" alt="Targets" />
-  <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="License" />
-</p>
+<table>
+  <tr>
+    <td width="170" align="center" valign="middle">
+      <img src="https://raw.githubusercontent.com/ai-iskuzhin/MtsIdNet/main/assets/icon.png" width="140" alt="MtsIdNet logo" />
+    </td>
+    <td valign="middle">
+      <h1>MtsIdNet</h1>
+      <p><em>Читать на <a href="./README.md">русском</a>.</em></p>
+      <p>.NET SDK for the <strong>MTS «Мобильный ID» (Mobile ID)</strong> OIDC/OAuth2 identity API — build the signed <code>si-authorize</code> request object, publish your JWKS, drive the server-initiated (CIBA) authentication flow, handle SMS-OTP and result notifications, validate the <code>id_token</code>, fetch identity data (<code>premiuminfo</code>), and verify it (<code>kyc-match-split</code>).</p>
+      <p>
+        <a href="https://github.com/ai-iskuzhin/MtsIdNet/actions/workflows/ci.yml"><img src="https://github.com/ai-iskuzhin/MtsIdNet/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+        <a href="https://github.com/ai-iskuzhin/MtsIdNet/actions/workflows/release.yml"><img src="https://github.com/ai-iskuzhin/MtsIdNet/actions/workflows/release.yml/badge.svg" alt="Release" /></a>
+        <a href="https://github.com/ai-iskuzhin/MtsIdNet/blob/main/LICENSE"><img src="https://img.shields.io/github/license/ai-iskuzhin/MtsIdNet?style=flat-square" alt="License" /></a>
+        <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/targets-netstandard2.0%20%7C%20net8.0%20%7C%20net10.0-512BD4?logo=dotnet&amp;style=flat-square" alt="Targets" /></a>
+      </p>
+      <p>
+        <a href="https://www.nuget.org/packages/MtsIdNet"><img src="https://img.shields.io/nuget/v/MtsIdNet?logo=nuget&amp;style=flat-square" alt="NuGet version" /></a>
+        <a href="https://www.nuget.org/packages/MtsIdNet"><img src="https://img.shields.io/nuget/dt/MtsIdNet?style=flat-square" alt="NuGet downloads" /></a>
+      </p>
+    </td>
+  </tr>
+</table>
 
 The only dependency is `System.Text.Json`; RS256 sign/verify, JWKS, and JWE (KYC) use the in-box `System.Security.Cryptography`, so there is **no `Microsoft.IdentityModel` chain**.
 

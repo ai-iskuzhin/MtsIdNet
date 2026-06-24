@@ -1,13 +1,25 @@
-<h1>MtsIdNet</h1>
-
-<p><em>Read this in <a href="./README.en.md">English</a>.</em></p>
-
-<p>.NET SDK для API <strong>МТС «Мобильный ID» (Mobile ID)</strong> (OIDC/OAuth2): формирование подписанного объекта <code>request</code> для <code>si-authorize</code>, публикация JWKS, серверная (CIBA) аутентификация, обработка SMS-OTP и итоговых нотификаций, валидация <code>id_token</code>, получение данных пользователя (<code>premiuminfo</code>) и верификация (<code>kyc-match-split</code>).</p>
-
-<p>
-  <img src="https://img.shields.io/badge/targets-netstandard2.0%20%7C%20net8.0%20%7C%20net10.0-512BD4?logo=dotnet&style=flat-square" alt="Targets" />
-  <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="License" />
-</p>
+<table>
+  <tr>
+    <td width="170" align="center" valign="middle">
+      <img src="https://raw.githubusercontent.com/ai-iskuzhin/MtsIdNet/main/assets/icon.png" width="140" alt="Логотип MtsIdNet" />
+    </td>
+    <td valign="middle">
+      <h1>MtsIdNet</h1>
+      <p><em>Read this in <a href="./README.en.md">English</a>.</em></p>
+      <p>.NET SDK для API <strong>МТС «Мобильный ID» (Mobile ID)</strong> (OIDC/OAuth2): формирование подписанного объекта <code>request</code> для <code>si-authorize</code>, публикация JWKS, серверная (CIBA) аутентификация, обработка SMS-OTP и итоговых нотификаций, валидация <code>id_token</code>, получение данных пользователя (<code>premiuminfo</code>) и верификация (<code>kyc-match-split</code>).</p>
+      <p>
+        <a href="https://github.com/ai-iskuzhin/MtsIdNet/actions/workflows/ci.yml"><img src="https://github.com/ai-iskuzhin/MtsIdNet/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+        <a href="https://github.com/ai-iskuzhin/MtsIdNet/actions/workflows/release.yml"><img src="https://github.com/ai-iskuzhin/MtsIdNet/actions/workflows/release.yml/badge.svg" alt="Release" /></a>
+        <a href="https://github.com/ai-iskuzhin/MtsIdNet/blob/main/LICENSE"><img src="https://img.shields.io/github/license/ai-iskuzhin/MtsIdNet?style=flat-square" alt="License" /></a>
+        <a href="https://dotnet.microsoft.com/"><img src="https://img.shields.io/badge/targets-netstandard2.0%20%7C%20net8.0%20%7C%20net10.0-512BD4?logo=dotnet&amp;style=flat-square" alt="Targets" /></a>
+      </p>
+      <p>
+        <a href="https://www.nuget.org/packages/MtsIdNet"><img src="https://img.shields.io/nuget/v/MtsIdNet?logo=nuget&amp;style=flat-square" alt="Версия NuGet" /></a>
+        <a href="https://www.nuget.org/packages/MtsIdNet"><img src="https://img.shields.io/nuget/dt/MtsIdNet?style=flat-square" alt="Загрузки NuGet" /></a>
+      </p>
+    </td>
+  </tr>
+</table>
 
 Единственная зависимость — `System.Text.Json`. Подпись/проверка RS256, JWKS и шифрование JWE (KYC) сделаны на встроенном `System.Security.Cryptography`, без цепочки `Microsoft.IdentityModel`.
 
