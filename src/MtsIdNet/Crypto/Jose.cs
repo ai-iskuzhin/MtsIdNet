@@ -18,7 +18,7 @@ internal readonly struct DecodedJwt(string headerJson, string payloadJson, strin
 
 /// <summary>
 /// Minimal RS256 JOSE (RFC 7515/7519) over the in-box <see cref="RSA"/> — the only algorithm Mobile ID
-/// uses. Kept dependency-free so the SDK stays light (no Microsoft.IdentityModel chain).
+/// uses. Hand-rolled so the SDK needs no Microsoft.IdentityModel dependency.
 /// </summary>
 internal static class Jose
 {

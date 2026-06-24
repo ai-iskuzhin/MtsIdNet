@@ -2,7 +2,7 @@
 
 <p><em>Читать на <a href="./README.md">русском</a>.</em></p>
 
-<p>Dependency-light .NET SDK for the <strong>MTS «Мобильный ID» (Mobile ID)</strong> OIDC/OAuth2 identity API — build the signed <code>si-authorize</code> request object, publish your JWKS, drive the server-initiated (CIBA) authentication flow, handle SMS-OTP and result notifications, validate the <code>id_token</code>, fetch identity data (<code>premiuminfo</code>), and verify it (<code>kyc-match-split</code>).</p>
+<p>.NET SDK for the <strong>MTS «Мобильный ID» (Mobile ID)</strong> OIDC/OAuth2 identity API — build the signed <code>si-authorize</code> request object, publish your JWKS, drive the server-initiated (CIBA) authentication flow, handle SMS-OTP and result notifications, validate the <code>id_token</code>, fetch identity data (<code>premiuminfo</code>), and verify it (<code>kyc-match-split</code>).</p>
 
 <p>
   <img src="https://img.shields.io/badge/targets-netstandard2.0%20%7C%20net8.0%20%7C%20net10.0-512BD4?logo=dotnet&style=flat-square" alt="Targets" />

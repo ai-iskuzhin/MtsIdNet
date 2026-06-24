@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <PackageId>MtsIdNet</PackageId>
-    <Description>Dependency-light .NET SDK for the MTS "Mobile ID" (Мобильный ID) OIDC/OAuth2 identity API: build the signed si-authorize request object, publish your JWKS, drive the server-initiated (CIBA) authentication flow, handle SMS-OTP and result notifications, and validate the id_token.</Description>
+    <Description>.NET SDK for the MTS "Mobile ID" (Мобильный ID) OIDC/OAuth2 identity API: build the signed si-authorize request object, publish your JWKS, drive the server-initiated (CIBA) authentication flow, handle SMS-OTP and result notifications, and validate the id_token.</Description>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon Condition="Exists('../../assets/icon.png')">icon.png</PackageIcon>
