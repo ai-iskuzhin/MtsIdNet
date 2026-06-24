@@ -38,9 +38,6 @@ public sealed record KycMatchRequest
 /// <summary>The verification outcome for one field (spec: статусы Y / N-NA / N-AV / N-AD).</summary>
 public enum MtsMatchStatus
 {
-    /// <summary>Unrecognised status.</summary>
-    Unknown = 0,
-
     /// <summary><c>Y</c> — verification succeeded (data matches).</summary>
     Match,
 
@@ -83,14 +80,14 @@ public sealed record KycMatchResult
 
     private MtsMatchStatus? Get(string field) => Matches.TryGetValue(field, out var v) ? v : null;
 
-    /// <summary>Parses the wire status string (<c>Y</c>, <c>N-NA</c>, <c>N-AV</c>, <c>N-AD</c>).</summary>
+    /// <summary>Parses the wire status (<c>Y</c>, <c>N-NA</c>, <c>N-AV</c>, <c>N-AD</c>); throws (with the issue link) on an unmapped value.</summary>
     public static MtsMatchStatus ParseStatus(string? value) => value switch
     {
         "Y" => MtsMatchStatus.Match,
         "N-NA" => MtsMatchStatus.NotMatchNotAvailable,
         "N-AV" => MtsMatchStatus.NotMatchAvailable,
         "N-AD" => MtsMatchStatus.NotMatchAccessDenied,
-        _ => MtsMatchStatus.Unknown
+        _ => throw new MtsIdUnsupportedValueException("kyc match status", value)
     };
 
     /// <summary>Builds a result from the decrypted JSON: <c>sub</c> plus every <c>*_match</c> field.</summary>

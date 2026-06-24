@@ -15,7 +15,7 @@ public sealed record BuiltRequestObject
     public required string CorrelationId { get; init; }
 
     /// <summary>The <c>acr_values</c> requested — used to check the id_token's <c>acr</c> is one of them.</summary>
-    public required string AcrValues { get; init; }
+    public required IReadOnlyList<MtsAcr> AcrValues { get; init; }
 
     /// <summary>The <c>scope</c> requested.</summary>
     public required string Scope { get; init; }
@@ -65,7 +65,7 @@ public sealed class MtsRequestObjectBuilder
 
         var nonce = string.IsNullOrWhiteSpace(parameters.Nonce) ? Guid.NewGuid().ToString() : parameters.Nonce!;
         var correlationId = string.IsNullOrWhiteSpace(parameters.CorrelationId) ? Guid.NewGuid().ToString() : parameters.CorrelationId!;
-        var acrValues = string.IsNullOrWhiteSpace(parameters.AcrValues) ? _options.DefaultAcrValues : parameters.AcrValues!;
+        var acrValues = parameters.AcrValues is { Count: > 0 } ? parameters.AcrValues : _options.DefaultAcrValues;
 
         var payload = new Dictionary<string, object?>
         {
@@ -75,7 +75,7 @@ public sealed class MtsRequestObjectBuilder
             ["version"] = MtsIdConstants.Version,
             ["nonce"] = nonce,
             ["login_hint"] = parameters.LoginHint,
-            ["acr_values"] = acrValues,
+            ["acr_values"] = MtsEnum.ToWire(acrValues),
             ["iss"] = _options.ClientId,
             ["aud"] = _audience,
             ["notification_uri"] = _options.NotificationUri,

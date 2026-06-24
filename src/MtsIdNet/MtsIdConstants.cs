@@ -9,6 +9,9 @@ public static class MtsIdConstants
     /// <summary>The production base URL of the MTS Mobile ID gateway (also the required <c>aud</c> of the request object).</summary>
     public const string ProductionBaseUrl = "https://idgw.mobileid.mts.ru";
 
+    /// <summary>Where to report an unmapped protocol value (e.g. a new <c>amr</c>/<c>acr</c>/match status).</summary>
+    public const string IssueUrl = "https://github.com/ai-iskuzhin/MtsIdNet/issues/new";
+
     /// <summary>The <c>response_type</c> for the server-initiated (CIBA) flow. The only supported value.</summary>
     public const string ResponseType = "mc_si_async_code";
 
@@ -64,23 +67,4 @@ public static class MtsIdConstants
         /// <summary>PUSH-PIN.</summary>
         public const string PushPin = "3";
     }
-}
-
-/// <summary>The authentication method that completed the flow, from the <c>amr</c> claim of the id_token.</summary>
-public enum MtsAmr
-{
-    /// <summary>An unrecognised <c>amr</c> value.</summary>
-    Unknown = 0,
-
-    /// <summary>Seamless verification via HTTP Header Enrichment (<c>SEAM_OK</c>).</summary>
-    Seamless,
-
-    /// <summary>SIM push confirmation (<c>SIM_OK</c>).</summary>
-    SimPush,
-
-    /// <summary>USSD confirmation (<c>USSD_OK</c>).</summary>
-    Ussd,
-
-    /// <summary>SMS one-time code (<c>SMS_OTP</c>).</summary>
-    SmsOtp
 }

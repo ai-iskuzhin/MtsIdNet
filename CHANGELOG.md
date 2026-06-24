@@ -19,7 +19,9 @@ Initial preview.
 - Models for the SI flow: `RequestObjectParameters`, `SiAuthorizeResponse`, `MtsNotification`,
   `MtsSmsOtpNotification`, `IdToken`.
 - Typed error model: `MtsIdTransportException`, `MtsIdApiException`, `MtsIdProtocolException`,
-  `MtsIdTokenValidationException`.
+  `MtsIdTokenValidationException`, `MtsIdUnsupportedValueException`.
+- Fixed-value fields are enums (`MtsAmr`, `MtsAcr`, `MtsMatchStatus`); an unmapped wire value throws
+  `MtsIdUnsupportedValueException` linking the issue tracker, instead of a silent `Unknown`.
 - README in Russian (default) + English (`README.en.md`).
 - Targets `netstandard2.0`, `net8.0`, `net10.0`. Only `System.Text.Json` as a dependency; RS256/JWKS/JWE
   use the in-box `System.Security.Cryptography`. KYC (A256GCM) needs net8.0+.

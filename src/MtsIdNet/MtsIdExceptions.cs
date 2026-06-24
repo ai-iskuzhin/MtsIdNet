@@ -83,6 +83,30 @@ public sealed class MtsIdApiException : MtsIdException
     public HttpStatusCode StatusCode { get; }
 }
 
+/// <summary>
+/// Mobile ID returned a value for a fixed-set field (<c>amr</c>, <c>acr</c>, KYC match status, …) that
+/// this SDK version does not map. The message links the issue tracker so the gap can be reported.
+/// </summary>
+public sealed class MtsIdUnsupportedValueException : MtsIdException
+{
+    /// <summary>Initializes the exception for an unmapped <paramref name="value"/> of <paramref name="field"/>.</summary>
+    /// <param name="field">The protocol field name (e.g. <c>amr</c>).</param>
+    /// <param name="value">The unrecognised wire value.</param>
+    public MtsIdUnsupportedValueException(string field, string? value)
+        : base($"Unsupported {field} value '{value}'. MtsIdNet does not map this Mobile ID value yet — " +
+               $"please report it at {MtsIdConstants.IssueUrl}")
+    {
+        Field = field;
+        Value = value;
+    }
+
+    /// <summary>The protocol field that carried the unmapped value.</summary>
+    public string Field { get; }
+
+    /// <summary>The unrecognised wire value.</summary>
+    public string? Value { get; }
+}
+
 /// <summary>The id_token failed validation (bad signature, wrong issuer/audience, expired, nonce mismatch, …).</summary>
 public sealed class MtsIdTokenValidationException : MtsIdException
 {

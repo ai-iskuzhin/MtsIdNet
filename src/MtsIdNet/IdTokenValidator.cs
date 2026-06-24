@@ -90,17 +90,16 @@ public static class IdTokenValidator
             throw new MtsIdTokenValidationException("id_token nonce does not match the request.");
         }
 
-        var acr = GetString(payload, "acr");
-        if (!string.IsNullOrWhiteSpace(parameters.ExpectedAcrValues) && !string.IsNullOrEmpty(acr))
+        var acrRaw = GetString(payload, "acr");
+        // Unknown acr/amr values throw MtsIdUnsupportedValueException (with the issue link) — fail loud
+        // rather than silently mishandle a Mobile ID value the SDK doesn't map yet.
+        var acr = acrRaw is null ? (MtsAcr?)null : MtsEnum.ParseAcr(acrRaw);
+        if (parameters.ExpectedAcrValues is { Count: > 0 } expected && acr is { } a && !expected.Contains(a))
         {
-            var requested = parameters.ExpectedAcrValues!.Split([' '], StringSplitOptions.RemoveEmptyEntries);
-            if (Array.IndexOf(requested, acr) < 0)
-            {
-                throw new MtsIdTokenValidationException($"id_token acr '{acr}' was not among the requested acr_values.");
-            }
+            throw new MtsIdTokenValidationException($"id_token acr '{acrRaw}' was not among the requested acr_values.");
         }
 
-        var amrRaw = ReadStringOrArray(payload, "amr");
+        var amr = ReadStringOrArray(payload, "amr").Select(MtsEnum.ParseAmr).ToList();
 
         return new IdToken
         {
@@ -110,8 +109,7 @@ public static class IdTokenValidator
             AuthorizedParty = azp,
             Nonce = nonce,
             Acr = acr,
-            AuthenticationMethodsRaw = amrRaw,
-            AuthenticationMethods = [.. amrRaw.Select(MapAmr)],
+            AuthenticationMethods = amr,
             ExpiresAt = exp,
             IssuedAt = ReadUnixTime(payload, "iat") ?? default,
             AuthTime = ReadUnixTime(payload, "auth_time"),
@@ -121,15 +119,6 @@ public static class IdTokenValidator
             Payload = payload.Clone()
         };
     }
-
-    private static MtsAmr MapAmr(string value) => value switch
-    {
-        "SEAM_OK" => MtsAmr.Seamless,
-        "SIM_OK" => MtsAmr.SimPush,
-        "USSD_OK" => MtsAmr.Ussd,
-        "SMS_OTP" => MtsAmr.SmsOtp,
-        _ => MtsAmr.Unknown
-    };
 
     private static string? GetString(JsonElement obj, string name) =>
         obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String

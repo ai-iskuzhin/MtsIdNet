@@ -31,8 +31,8 @@ public sealed record RequestObjectParameters
     /// </summary>
     public string? Nonce { get; init; }
 
-    /// <summary>Overrides <see cref="MtsIdClientOptions.DefaultAcrValues"/> for this request when set.</summary>
-    public string? AcrValues { get; init; }
+    /// <summary>Overrides <see cref="MtsIdClientOptions.DefaultAcrValues"/> for this request when non-empty (priority order).</summary>
+    public IReadOnlyList<MtsAcr>? AcrValues { get; init; }
 
     /// <summary>End-to-end correlation id echoed across all requests/responses of the transaction. A UUID is generated when null.</summary>
     public string? CorrelationId { get; init; }

@@ -116,6 +116,10 @@ KycMatchResult match = await client.KycMatchAsync(note.AccessToken!, new KycMatc
 All errors derive from `MtsIdException`: `MtsIdTransportException`, `MtsIdApiException`
 (`Error`/`ErrorDescription`/`StatusCode`), `MtsIdProtocolException`, `MtsIdTokenValidationException`.
 
+Fixed-value fields (`amr`, `acr`, KYC match statuses) are modeled as **enums**; an unmapped value throws
+`MtsIdUnsupportedValueException` (rather than a silent `Unknown`), and its message links the issue tracker
+so the new value can be reported.
+
 ## Targets
 
 `netstandard2.0` (.NET Framework 4.6.1+ / .NET Core 2.0+), `net8.0`, `net10.0`. On `netstandard2.0` load

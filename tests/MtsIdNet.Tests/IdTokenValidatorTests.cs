@@ -30,7 +30,7 @@ public sealed class IdTokenValidatorTests
         ExpectedIssuer = Issuer,
         ExpectedClientId = ClientId,
         ExpectedNonce = Nonce,
-        ExpectedAcrValues = "2"
+        ExpectedAcrValues = [MtsAcr.Standard]
     };
 
     [Fact]
@@ -47,8 +47,24 @@ public sealed class IdTokenValidatorTests
         Assert.Equal(Issuer, result.Issuer);
         Assert.Contains(ClientId, result.Audiences);
         Assert.Equal(Nonce, result.Nonce);
-        Assert.Equal("2", result.Acr);
+        Assert.Equal(MtsAcr.Standard, result.Acr);
         Assert.Equal([MtsAmr.SimPush], result.AuthenticationMethods);
+    }
+
+    [Fact]
+    public void Validate_throws_with_issue_link_on_an_unmapped_amr()
+    {
+        var now = DateTimeOffset.UtcNow;
+        using var rsa = RSA.Create(2048);
+        var jwks = MtsJsonWebKeySet.ForRsaPublicKey(rsa, "rsa1");
+        var claims = ValidClaims(now);
+        claims["amr"] = new[] { "TELEPATHY_OK" }; // a value the SDK doesn't map
+        var token = SignIdToken(rsa, "rsa1", claims);
+
+        var ex = Assert.Throws<MtsIdUnsupportedValueException>(() => IdTokenValidator.Validate(token, jwks, Parameters(), now));
+        Assert.Equal("amr", ex.Field);
+        Assert.Equal("TELEPATHY_OK", ex.Value);
+        Assert.Contains("github.com/ai-iskuzhin/MtsIdNet/issues/new", ex.Message);
     }
 
     [Fact]

@@ -26,9 +26,16 @@ public sealed class KycMatchTests
     [InlineData("N-NA", MtsMatchStatus.NotMatchNotAvailable)]
     [InlineData("N-AV", MtsMatchStatus.NotMatchAvailable)]
     [InlineData("N-AD", MtsMatchStatus.NotMatchAccessDenied)]
-    [InlineData("?", MtsMatchStatus.Unknown)]
     public void ParseStatus_maps_wire_values(string wire, MtsMatchStatus expected) =>
         Assert.Equal(expected, KycMatchResult.ParseStatus(wire));
+
+    [Fact]
+    public void ParseStatus_throws_with_issue_link_on_unmapped_value()
+    {
+        var ex = Assert.Throws<MtsIdUnsupportedValueException>(() => KycMatchResult.ParseStatus("MAYBE"));
+        Assert.Equal("MAYBE", ex.Value);
+        Assert.Contains("github.com/ai-iskuzhin/MtsIdNet/issues/new", ex.Message);
+    }
 
     [Fact]
     public void FromJson_extracts_sub_and_match_fields()

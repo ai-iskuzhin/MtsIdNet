@@ -141,6 +141,9 @@ KycMatchResult match = await client.KycMatchAsync(note.AccessToken!, new KycMatc
 - `MtsIdApiException` — ошибка OAuth2 от шлюза (`Error`, `ErrorDescription`, `StatusCode`).
 - `MtsIdProtocolException` — ответ не удалось разобрать.
 - `MtsIdTokenValidationException` — id_token не прошёл проверку.
+- `MtsIdUnsupportedValueException` — Mobile ID вернул значение перечисления (`amr`/`acr`/статус KYC), которое SDK ещё не поддерживает. Текст ошибки содержит ссылку на issue-трекер — сообщите о новом значении.
+
+Поля с фиксированным набором значений (`amr`, `acr`, статусы KYC) представлены **enum**-ами; неизвестное значение приводит к `MtsIdUnsupportedValueException` (а не к «тихому» `Unknown`).
 
 ## Целевые платформы
 

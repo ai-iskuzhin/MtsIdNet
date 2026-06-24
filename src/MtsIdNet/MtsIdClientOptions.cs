@@ -36,10 +36,10 @@ public sealed class MtsIdClientOptions
     public required string NotificationUri { get; init; }
 
     /// <summary>
-    /// Default <c>acr_values</c> (space-separated, priority order) when a request doesn't override it.
-    /// See <see cref="MtsIdConstants.AcrValues"/>. Defaults to <c>"2"</c> (standard).
+    /// Default <c>acr_values</c> (priority order) when a request doesn't override it. Defaults to
+    /// <see cref="MtsAcr.Standard"/>.
     /// </summary>
-    public string DefaultAcrValues { get; init; } = MtsIdConstants.AcrValues.Standard;
+    public IReadOnlyList<MtsAcr> DefaultAcrValues { get; init; } = [MtsAcr.Standard];
 
     /// <summary>
     /// The RSA private key used to decrypt encrypted KYC (<c>kyc-match-split</c>) responses. Its public

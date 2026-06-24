@@ -21,13 +21,10 @@ public sealed record IdToken
     public string? Nonce { get; init; }
 
     /// <summary>Authentication context class / trust level (<c>acr</c>).</summary>
-    public string? Acr { get; init; }
+    public MtsAcr? Acr { get; init; }
 
     /// <summary>The authentication methods used (<c>amr</c>).</summary>
     public IReadOnlyList<MtsAmr> AuthenticationMethods { get; init; } = [];
-
-    /// <summary>Raw <c>amr</c> values as received.</summary>
-    public IReadOnlyList<string> AuthenticationMethodsRaw { get; init; } = [];
 
     /// <summary>Expiry (<c>exp</c>).</summary>
     public DateTimeOffset ExpiresAt { get; init; }
@@ -64,7 +61,7 @@ public sealed record IdTokenValidationParameters
     public required string ExpectedNonce { get; init; }
 
     /// <summary>The <c>acr_values</c> requested; the token's <c>acr</c> must be one of them. Optional.</summary>
-    public string? ExpectedAcrValues { get; init; }
+    public IReadOnlyList<MtsAcr>? ExpectedAcrValues { get; init; }
 
     /// <summary>Clock-skew tolerance for the <c>exp</c> check. Defaults to 60s.</summary>
     public TimeSpan ClockSkew { get; init; } = TimeSpan.FromSeconds(60);
