@@ -81,6 +81,24 @@ public sealed class MtsIdApiException : MtsIdException
 
     /// <summary>The HTTP status code returned with the error.</summary>
     public HttpStatusCode StatusCode { get; }
+
+    /// <summary>
+    /// The <c>X-Mobileid-Request-Id</c> response header, when present — the per-request id to quote to
+    /// Mobile ID technical support.
+    /// </summary>
+    public string? RequestId { get; init; }
+
+    /// <summary>
+    /// The <c>X-Mobileid-Transaction-Id</c> response header, when present — the per-transaction id to
+    /// quote to Mobile ID technical support.
+    /// </summary>
+    public string? TransactionId { get; init; }
+
+    /// <summary>
+    /// For an SMS-OTP verify error, the <c>retry_count</c> the gateway reports (remaining code attempts),
+    /// when present. Null for endpoints that don't return it.
+    /// </summary>
+    public int? RetryCount { get; init; }
 }
 
 /// <summary>

@@ -33,6 +33,19 @@ public static class MtsIdConstants
     /// <summary>Relative path of the KYC data-verification endpoint.</summary>
     public const string KycMatchPath = "/oidc/kyc-match-split";
 
+    /// <summary>Response header carrying Mobile ID's per-request id (quote it to Mobile ID technical support).</summary>
+    public const string RequestIdHeader = "X-Mobileid-Request-Id";
+
+    /// <summary>Response header carrying Mobile ID's per-transaction id (quote it to Mobile ID technical support).</summary>
+    public const string TransactionIdHeader = "X-Mobileid-Transaction-Id";
+
+    /// <summary>
+    /// The placeholder value carried in an SMS-OTP <c>send</c> template that the SP replaces with the code
+    /// the user entered. This is the value the Mobile ID docs use in their example; the field name (and
+    /// nesting) around it is operator-specific.
+    /// </summary>
+    public const string SmsOtpCodePlaceholder = "enter_otp_code";
+
     /// <summary>OIDC scopes recognised by Mobile ID. Combine <see cref="OpenId"/> with one tariff scope.</summary>
     public static class Scopes
     {

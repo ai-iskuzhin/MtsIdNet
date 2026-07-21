@@ -1,10 +1,12 @@
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using MtsIdNet.Crypto;
 
 namespace MtsIdNet;
@@ -17,6 +19,12 @@ public sealed record SiAuthorizeResult
 
     /// <summary>The request object that was sent — persist its <c>Nonce</c>/<c>CorrelationId</c> to validate the returned id_token.</summary>
     public required BuiltRequestObject Request { get; init; }
+
+    /// <summary>The <c>X-Mobileid-Request-Id</c> response header, when present — for Mobile ID technical support.</summary>
+    public string? RequestId { get; init; }
+
+    /// <summary>The <c>X-Mobileid-Transaction-Id</c> response header, when present — for Mobile ID technical support.</summary>
+    public string? TransactionId { get; init; }
 }
 
 /// <summary>
@@ -86,10 +94,16 @@ public sealed class MtsIdClient
             ["correlation_id"] = request.CorrelationId
         };
 
-        var response = await PostJsonAsync<SiAuthorizeResponse>(
+        var (response, requestId, transactionId) = await PostJsonAsync<SiAuthorizeResponse>(
             new Uri(_options.BaseAddress, MtsIdConstants.SiAuthorizePath), body, cancellationToken).ConfigureAwait(false);
 
-        return new SiAuthorizeResult { Response = response, Request = request };
+        return new SiAuthorizeResult
+        {
+            Response = response,
+            Request = request,
+            RequestId = requestId,
+            TransactionId = transactionId
+        };
     }
 
     /// <summary>
@@ -110,6 +124,99 @@ public sealed class MtsIdClient
         await PostJsonAsync<JsonElement?>(new Uri(smsOtpEndpoint, UriKind.Absolute), body, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Submits the user-entered SMS code for an <see cref="MtsSmsOtpNotification"/>, honoring its
+    /// operator-specific <c>send</c> template (its <c>enter_otp_code</c> placeholder is replaced). Prefer this over
+    /// <see cref="VerifySmsCodeAsync(string, string, CancellationToken)"/> when the notification's <c>send</c>
+    /// block may use a field name other than <c>verify_code</c>.
+    /// </summary>
+    /// <param name="notification">The SMS-OTP notification (its <c>smsotp_endpoint</c> and <c>send</c> template are used).</param>
+    /// <param name="verifyCode">The code the user entered.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    public async Task VerifySmsCodeAsync(MtsSmsOtpNotification notification, string verifyCode, CancellationToken cancellationToken = default)
+    {
+        if (notification is null)
+        {
+            throw new ArgumentNullException(nameof(notification));
+        }
+
+        if (string.IsNullOrWhiteSpace(notification.SmsOtpEndpoint))
+        {
+            throw new ArgumentException("notification.SmsOtpEndpoint is required.", nameof(notification));
+        }
+
+        var uri = new Uri(notification.SmsOtpEndpoint!, UriKind.Absolute);
+        var body = BuildSmsVerifyBody(notification.Send, verifyCode);
+
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, uri)
+        {
+            Content = new StringContent(body.ToJsonString(MtsIdJson.Options), Encoding.UTF8, "application/json")
+        };
+        httpRequest.Headers.UserAgent.ParseAdd(UserAgent);
+
+        var http = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
+        if (!http.Status.IsSuccess())
+        {
+            throw ToApiException(uri.AbsolutePath, http);
+        }
+    }
+
+    /// <summary>
+    /// Clones the SMS-OTP <c>send</c> template and substitutes the user's code for the
+    /// <see cref="MtsIdConstants.SmsOtpCodePlaceholder"/> wherever it occurs (at any depth), returning the
+    /// JSON body to POST. Falls back to <c>{"verify_code": code}</c> when there is no template.
+    /// </summary>
+    private static JsonNode BuildSmsVerifyBody(JsonNode? send, string verifyCode)
+    {
+        if (send is null)
+        {
+            return new JsonObject { ["verify_code"] = verifyCode };
+        }
+
+        var body = send.DeepClone();
+        ReplacePlaceholder(body, verifyCode);
+        return body;
+    }
+
+    /// <summary>Recursively replaces every JSON string equal to the code placeholder with the user's code.</summary>
+    private static void ReplacePlaceholder(JsonNode? node, string verifyCode)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var key in obj.Select(pair => pair.Key).ToList())
+                {
+                    if (IsPlaceholder(obj[key]))
+                    {
+                        obj[key] = verifyCode;
+                    }
+                    else
+                    {
+                        ReplacePlaceholder(obj[key], verifyCode);
+                    }
+                }
+
+                break;
+            case JsonArray arr:
+                for (var i = 0; i < arr.Count; i++)
+                {
+                    if (IsPlaceholder(arr[i]))
+                    {
+                        arr[i] = verifyCode;
+                    }
+                    else
+                    {
+                        ReplacePlaceholder(arr[i], verifyCode);
+                    }
+                }
+
+                break;
+        }
+    }
+
+    private static bool IsPlaceholder(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) && text == MtsIdConstants.SmsOtpCodePlaceholder;
+
     /// <summary>Fetches the MTS public JWKS used to verify id_token signatures.</summary>
     public async Task<MtsJsonWebKeySet> GetJwksAsync(CancellationToken cancellationToken = default)
     {
@@ -117,13 +224,13 @@ public sealed class MtsIdClient
         using var httpRequest = new HttpRequestMessage(HttpMethod.Get, uri);
         httpRequest.Headers.UserAgent.ParseAdd(UserAgent);
 
-        var (status, payload) = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
-        if (!status.IsSuccess())
+        var http = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
+        if (!http.Status.IsSuccess())
         {
-            throw ToApiException(MtsIdConstants.JwksPath, status, payload);
+            throw ToApiException(MtsIdConstants.JwksPath, http);
         }
 
-        return Deserialize<MtsJsonWebKeySet>(MtsIdConstants.JwksPath, status, payload)!;
+        return Deserialize<MtsJsonWebKeySet>(MtsIdConstants.JwksPath, http.Status, http.Body)!;
     }
 
     /// <summary>Fetches a JWKS from an absolute URL — e.g. the operator's <c>enc</c> keys at the <c>jwks_uri</c> in a KYC notification.</summary>
@@ -139,13 +246,13 @@ public sealed class MtsIdClient
         using var httpRequest = new HttpRequestMessage(HttpMethod.Get, jwksUri);
         httpRequest.Headers.UserAgent.ParseAdd(UserAgent);
 
-        var (status, payload) = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
-        if (!status.IsSuccess())
+        var http = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
+        if (!http.Status.IsSuccess())
         {
-            throw ToApiException(jwksUri.AbsolutePath, status, payload);
+            throw ToApiException(jwksUri.AbsolutePath, http);
         }
 
-        return Deserialize<MtsJsonWebKeySet>(jwksUri.AbsolutePath, status, payload)!;
+        return Deserialize<MtsJsonWebKeySet>(jwksUri.AbsolutePath, http.Status, http.Body)!;
     }
 
     /// <summary>Fetches the OpenID Connect discovery document (<c>/.well-known/openid-configuration</c>).</summary>
@@ -155,13 +262,13 @@ public sealed class MtsIdClient
         using var httpRequest = new HttpRequestMessage(HttpMethod.Get, uri);
         httpRequest.Headers.UserAgent.ParseAdd(UserAgent);
 
-        var (status, payload) = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
-        if (!status.IsSuccess())
+        var http = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
+        if (!http.Status.IsSuccess())
         {
-            throw ToApiException(MtsIdConstants.OpenIdConfigurationPath, status, payload);
+            throw ToApiException(MtsIdConstants.OpenIdConfigurationPath, http);
         }
 
-        return Deserialize<MtsOpenIdConfiguration>(MtsIdConstants.OpenIdConfigurationPath, status, payload)!;
+        return Deserialize<MtsOpenIdConfiguration>(MtsIdConstants.OpenIdConfigurationPath, http.Status, http.Body)!;
     }
 
     /// <summary>
@@ -186,13 +293,13 @@ public sealed class MtsIdClient
         httpRequest.Headers.UserAgent.ParseAdd(UserAgent);
         httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
-        var (status, payload) = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
-        if (!status.IsSuccess())
+        var http = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
+        if (!http.Status.IsSuccess())
         {
-            throw ToApiException(MtsIdConstants.PremiumInfoPath, status, payload);
+            throw ToApiException(MtsIdConstants.PremiumInfoPath, http);
         }
 
-        return Deserialize<PremiumInfo>(MtsIdConstants.PremiumInfoPath, status, payload)!;
+        return Deserialize<PremiumInfo>(MtsIdConstants.PremiumInfoPath, http.Status, http.Body)!;
     }
 
     /// <summary>
@@ -239,22 +346,23 @@ public sealed class MtsIdClient
         httpRequest.Headers.UserAgent.ParseAdd(UserAgent);
         httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
-        var (status, payload) = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
-        if (!status.IsSuccess())
+        var http = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
+        if (!http.Status.IsSuccess())
         {
-            throw ToApiException(MtsIdConstants.KycMatchPath, status, payload);
+            throw ToApiException(MtsIdConstants.KycMatchPath, http);
         }
 
-        if (string.IsNullOrWhiteSpace(payload))
+        if (string.IsNullOrWhiteSpace(http.Body))
         {
-            throw new MtsIdProtocolException($"MTS Mobile ID {MtsIdConstants.KycMatchPath} returned an empty body.", status);
+            throw new MtsIdProtocolException($"MTS Mobile ID {MtsIdConstants.KycMatchPath} returned an empty body.", http.Status);
         }
 
-        var decrypted = Jwe.Decrypt(payload, _options.EncryptionKey);
+        var decrypted = Jwe.Decrypt(http.Body, _options.EncryptionKey);
         return KycMatchResult.FromJson(Jwe.ParseJson(decrypted));
     }
 
-    private async Task<TResponse> PostJsonAsync<TResponse>(Uri uri, IReadOnlyDictionary<string, object?> body, CancellationToken cancellationToken)
+    private async Task<(TResponse Response, string? RequestId, string? TransactionId)> PostJsonAsync<TResponse>(
+        Uri uri, IReadOnlyDictionary<string, object?> body, CancellationToken cancellationToken)
     {
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, uri)
         {
@@ -262,16 +370,19 @@ public sealed class MtsIdClient
         };
         httpRequest.Headers.UserAgent.ParseAdd(UserAgent);
 
-        var (status, payload) = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
-        if (!status.IsSuccess())
+        var http = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
+        if (!http.Status.IsSuccess())
         {
-            throw ToApiException(uri.AbsolutePath, status, payload);
+            throw ToApiException(uri.AbsolutePath, http);
         }
 
-        return Deserialize<TResponse>(uri.AbsolutePath, status, payload)!;
+        return (Deserialize<TResponse>(uri.AbsolutePath, http.Status, http.Body)!, http.RequestId, http.TransactionId);
     }
 
-    private async Task<(HttpStatusCode Status, string Body)> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    /// <summary>An HTTP response reduced to what the SDK needs: status, body, and Mobile ID's support headers.</summary>
+    private readonly record struct MtsHttpResponse(HttpStatusCode Status, string Body, string? RequestId, string? TransactionId);
+
+    private async Task<MtsHttpResponse> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         HttpResponseMessage response;
         try
@@ -294,9 +405,12 @@ public sealed class MtsIdClient
 #else
             var content = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 #endif
-            return (response.StatusCode, content);
+            return new MtsHttpResponse(response.StatusCode, content, Header(response, MtsIdConstants.RequestIdHeader), Header(response, MtsIdConstants.TransactionIdHeader));
         }
     }
+
+    private static string? Header(HttpResponseMessage response, string name) =>
+        response.Headers.TryGetValues(name, out var values) ? values.FirstOrDefault() : null;
 
     private TResponse? Deserialize<TResponse>(string endpoint, HttpStatusCode status, string body)
     {
@@ -323,13 +437,14 @@ public sealed class MtsIdClient
         }
     }
 
-    private MtsIdApiException ToApiException(string endpoint, HttpStatusCode status, string body)
+    private MtsIdApiException ToApiException(string endpoint, MtsHttpResponse http)
     {
         string? error = null;
         string? description = null;
+        int? retryCount = null;
         try
         {
-            using var doc = JsonDocument.Parse(body);
+            using var doc = JsonDocument.Parse(http.Body);
             if (doc.RootElement.ValueKind == JsonValueKind.Object)
             {
                 if (doc.RootElement.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.String)
@@ -341,6 +456,13 @@ public sealed class MtsIdClient
                 {
                     description = d.GetString();
                 }
+
+                // Present on SMS-OTP verify errors — remaining code-entry attempts.
+                if (doc.RootElement.TryGetProperty("retry_count", out var r)
+                    && r.ValueKind == JsonValueKind.Number && r.TryGetInt32(out var rc))
+                {
+                    retryCount = rc;
+                }
             }
         }
         catch (JsonException)
@@ -349,8 +471,13 @@ public sealed class MtsIdClient
         }
 
         return new MtsIdApiException(
-            $"MTS Mobile ID {endpoint} returned HTTP {(int)status}{(error is null ? string.Empty : $" ({error})")}.",
-            error, description ?? (error is null ? Preview(body) : null), status);
+            $"MTS Mobile ID {endpoint} returned HTTP {(int)http.Status}{(error is null ? string.Empty : $" ({error})")}.",
+            error, description ?? (error is null ? Preview(http.Body) : null), http.Status)
+        {
+            RequestId = http.RequestId,
+            TransactionId = http.TransactionId,
+            RetryCount = retryCount
+        };
     }
 
     private string? Preview(string body) =>

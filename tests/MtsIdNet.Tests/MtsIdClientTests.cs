@@ -73,6 +73,93 @@ public sealed class MtsIdClientTests
     }
 
     [Fact]
+    public async Task SiAuthorize_exposes_mobileid_support_headers()
+    {
+        using var rsa = RSA.Create(2048);
+        using var handler = new RecordingHandler(
+            """{"auth_req_id":"a1","expires_in":140}""",
+            HttpStatusCode.OK,
+            new Dictionary<string, string>
+            {
+                ["X-Mobileid-Request-Id"] = "req-123",
+                ["X-Mobileid-Transaction-Id"] = "txn-456"
+            });
+
+        var result = await NewClient(handler, rsa).SiAuthorizeAsync(Params());
+
+        Assert.Equal("req-123", result.RequestId);
+        Assert.Equal("txn-456", result.TransactionId);
+    }
+
+    [Fact]
+    public async Task VerifySmsCode_maps_error_with_retry_count_and_support_headers()
+    {
+        using var rsa = RSA.Create(2048);
+        using var handler = new RecordingHandler(
+            """{"error":"invalid_request","error_description":"invalid otp code","retry_count":2}""",
+            HttpStatusCode.BadRequest,
+            new Dictionary<string, string>
+            {
+                ["X-Mobileid-Request-Id"] = "req-9",
+                ["X-Mobileid-Transaction-Id"] = "txn-9"
+            });
+
+        var ex = await Assert.ThrowsAsync<MtsIdApiException>(
+            () => NewClient(handler, rsa).VerifySmsCodeAsync("https://idgw.mobileid.mts.ru/verify/abc", "0000"));
+
+        Assert.Equal("invalid_request", ex.Error);
+        Assert.Equal(2, ex.RetryCount);
+        Assert.Equal("req-9", ex.RequestId);
+        Assert.Equal("txn-9", ex.TransactionId);
+    }
+
+    [Fact]
+    public void MtsNotification_parses_failure_scenario_and_reports_not_success()
+    {
+        var note = JsonSerializer.Deserialize<MtsNotification>(
+            """{"auth_req_id":"a1","error":"access_denied","error_description":"client timeout","correlation_id":"c1"}""");
+
+        Assert.NotNull(note);
+        Assert.False(note!.IsSuccess);
+        Assert.Equal("access_denied", note.Error);
+        Assert.Equal("client timeout", note.ErrorDescription);
+        Assert.Null(note.IdToken);
+    }
+
+    [Fact]
+    public async Task VerifySmsCode_with_notification_replaces_placeholder_in_flat_send()
+    {
+        using var rsa = RSA.Create(2048);
+        using var handler = new RecordingHandler("", HttpStatusCode.OK);
+
+        var note = JsonSerializer.Deserialize<MtsSmsOtpNotification>(
+            """{"auth_req_id":"a1","smsotp_endpoint":"https://idgw.mobileid.mts.ru/verify/xyz","send":{"otp":"enter_otp_code"}}""")!;
+
+        await NewClient(handler, rsa).VerifySmsCodeAsync(note, "4321");
+
+        Assert.Equal("https://idgw.mobileid.mts.ru/verify/xyz", handler.RequestUri!.ToString());
+        using var sent = JsonDocument.Parse(handler.Body!);
+        Assert.Equal("4321", sent.RootElement.GetProperty("otp").GetString());   // operator's field name preserved, placeholder replaced
+        Assert.False(sent.RootElement.TryGetProperty("verify_code", out _));      // not the hardcoded default
+    }
+
+    [Fact]
+    public async Task VerifySmsCode_with_notification_replaces_placeholder_in_arbitrary_nested_send()
+    {
+        using var rsa = RSA.Create(2048);
+        using var handler = new RecordingHandler("", HttpStatusCode.OK);
+
+        var note = JsonSerializer.Deserialize<MtsSmsOtpNotification>(
+            """{"smsotp_endpoint":"https://idgw.mobileid.mts.ru/verify/xyz","send":{"data":{"code":"enter_otp_code"},"channel":"sms"}}""")!;
+
+        await NewClient(handler, rsa).VerifySmsCodeAsync(note, "9876");
+
+        using var sent = JsonDocument.Parse(handler.Body!);
+        Assert.Equal("9876", sent.RootElement.GetProperty("data").GetProperty("code").GetString()); // placeholder replaced at depth
+        Assert.Equal("sms", sent.RootElement.GetProperty("channel").GetString());                   // sibling fields kept verbatim
+    }
+
+    [Fact]
     public async Task Transport_failure_becomes_transport_exception()
     {
         using var rsa = RSA.Create(2048);
@@ -81,7 +168,10 @@ public sealed class MtsIdClientTests
         await Assert.ThrowsAsync<MtsIdTransportException>(() => NewClient(handler, rsa).SiAuthorizeAsync(Params()));
     }
 
-    private sealed class RecordingHandler(string responseBody, HttpStatusCode statusCode = HttpStatusCode.OK) : HttpMessageHandler
+    private sealed class RecordingHandler(
+        string responseBody,
+        HttpStatusCode statusCode = HttpStatusCode.OK,
+        IReadOnlyDictionary<string, string>? responseHeaders = null) : HttpMessageHandler
     {
         public Uri? RequestUri { get; private set; }
         public string? Body { get; private set; }
@@ -90,7 +180,16 @@ public sealed class MtsIdClientTests
         {
             RequestUri = request.RequestUri;
             Body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
-            return new HttpResponseMessage(statusCode) { Content = new StringContent(responseBody) };
+            var response = new HttpResponseMessage(statusCode) { Content = new StringContent(responseBody) };
+            if (responseHeaders is not null)
+            {
+                foreach (var header in responseHeaders)
+                {
+                    response.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                }
+            }
+
+            return response;
         }
     }
 
