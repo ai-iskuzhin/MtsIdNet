@@ -56,6 +56,14 @@ Base (production, and the request-object `aud`): **`https://idgw.mobileid.mts.ru
 | `notification_uri` | Final result: `{ auth_req_id, access_token, token_type, id_token, expires_in, correlation_id }`. Respond `204`. |
 | `sms_otp_notification_uri` | SMS fallback: `{ auth_req_id, smsotp_endpoint, correlation_id, send: { verify_code } }`. Respond `200`. |
 
+> ⚠️ **Register all three SP URLs at Mobile ID onboarding** — `notification_uri`, `sms_otp_notification_uri`,
+> and the JWKS URL. `sms_otp_notification_uri` is a **separate registration** — it is *not* derived from
+> `notification_uri` and *not* sent per request (the SDK's `MtsIdClientOptions` has only `NotificationUri`).
+> **If it isn't registered, the SMS-OTP fallback notification never arrives**: a push the user doesn't
+> complete simply expires as `access_denied` / `client timeout`, with no fallback and no error at your
+> `sms_otp_notification_uri`. This is the single most common integration mistake — verify all three URLs are
+> registered before debugging anything else.
+
 ## 4. SI flow (push, with SMS fallback)
 
 1. User enters their phone on the SP.
@@ -67,6 +75,50 @@ Base (production, and the request-object `aud`): **`https://idgw.mobileid.mts.ru
    and `POST {smsotp_endpoint} { "verify_code": "8492" }`.
 7. Mobile ID POSTs `notification_uri` with the `id_token`.
 8. SP validates the `id_token` (§6), reads `sub`, links it to the user, responds `204`.
+
+**Push happy path:**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as User (device)
+    participant SP as Your backend (SP)
+    participant MID as Mobile ID gateway
+    SP->>MID: POST /oidc/si-authorize (signed request object)
+    MID->>SP: GET your JWKS (verify request signature)
+    MID-->>SP: 200 { auth_req_id, expires_in, correlation_id }
+    MID->>U: SIM push — approve on device
+    U-->>MID: approves
+    MID->>SP: POST notification_uri { id_token, access_token, ... }
+    Note over SP: validate id_token (JWKS · iss · aud · nonce · acr) → read sub
+    SP-->>MID: 204
+```
+
+**SMS-OTP fallback** (push unavailable / MVNO / not completed):
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as User
+    participant SP as Your backend (SP)
+    participant MID as Mobile ID gateway
+    SP->>MID: POST /oidc/si-authorize (signed request object)
+    MID-->>SP: 200 { auth_req_id, expires_in }
+    MID->>U: SMS with a one-time code
+    MID->>SP: POST sms_otp_notification_uri { smsotp_endpoint, send, ... }
+    Note over SP: store smsotp_endpoint (auth: bearer client_notification_token)
+    U->>SP: enters the SMS code
+    SP->>MID: POST {smsotp_endpoint} { verify_code }
+    MID-->>SP: 200 (accepted)
+    MID->>SP: POST notification_uri { id_token, ... }
+    SP-->>MID: 204
+```
+
+**Failure** — a result notification with **no `id_token`** is a decline/timeout/error, not a success:
+`{ auth_req_id, error, error_description, correlation_id }` (e.g. `access_denied` / `client timeout`). Use
+`MtsNotification.IsSuccess` to branch, and read `Error` / `ErrorDescription` for the reason. For support
+tickets, quote the `X-Mobileid-Request-Id` / `X-Mobileid-Transaction-Id` response headers — surfaced on
+`SiAuthorizeResult` and on `MtsIdApiException`.
 
 Seamless variant: set `acr_values=2`, get back `hhe_uri`, redirect the user there; the rest is identical
 and `amr=SEAM_OK`.

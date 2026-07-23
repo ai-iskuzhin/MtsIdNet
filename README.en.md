@@ -38,6 +38,13 @@ Mobile ID's authentication is **server-initiated (SI / CIBA)**: your backend tal
 3. On SMS fallback, Mobile ID POSTs your `sms_otp_notification_uri`; you collect the code and submit it to the dynamic verify endpoint.
 4. On success, Mobile ID POSTs your `notification_uri` with an **`id_token`**; you validate it and read `sub`.
 
+> ⚠️ **Register all three of your URLs at Mobile ID onboarding** — `notification_uri`,
+> `sms_otp_notification_uri`, and the JWKS URL. `sms_otp_notification_uri` is a **separate registration**
+> (not derived from `notification_uri`, not sent per request — `MtsIdClientOptions` has only
+> `NotificationUri`). **If it isn't registered, the SMS-OTP fallback notification never arrives:** a push the
+> user doesn't complete simply expires as `access_denied` / `client timeout`, with no fallback. This is the
+> single most common integration mistake. Full flow + diagrams: [`docs/mts-id-api.md`](./docs/mts-id-api.md).
+
 ## Quick start
 
 ### 1. Configure
@@ -83,7 +90,8 @@ var result = await client.SiAuthorizeAsync(new RequestObjectParameters
 
 ```csharp
 var sms = JsonSerializer.Deserialize<MtsSmsOtpNotification>(requestBody)!;
-await client.VerifySmsCodeAsync(sms.SmsOtpEndpoint!, userEnteredCode);
+// The notification overload honors the `send` template (the code field name can vary by operator):
+await client.VerifySmsCodeAsync(sms, userEnteredCode);
 ```
 
 ### 5. Result notification & id_token validation

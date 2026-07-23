@@ -38,6 +38,13 @@ dotnet add package MtsIdNet
 3. При откате на SMS Mobile ID вызывает ваш `sms_otp_notification_uri`; вы запрашиваете код и отправляете его на динамический endpoint проверки.
 4. При успехе Mobile ID вызывает ваш `notification_uri` с **`id_token`**; вы его валидируете и читаете `sub`.
 
+> ⚠️ **Зарегистрируйте у Mobile ID все три ваших URL** — `notification_uri`, `sms_otp_notification_uri` и
+> адрес JWKS. `sms_otp_notification_uri` регистрируется **отдельно** (не выводится из `notification_uri` и не
+> передаётся в запросе — в `MtsIdClientOptions` есть только `NotificationUri`). **Если он не зарегистрирован,
+> нотификация SMS-OTP не приходит вовсе:** неподтверждённый push просто истекает как `access_denied` /
+> `client timeout`, без отката. Это самая частая ошибка интеграции. Полный поток и диаграммы —
+> [`docs/mts-id-api.md`](./docs/mts-id-api.md).
+
 ## Быстрый старт
 
 ### 1. Конфигурация
@@ -91,7 +98,8 @@ var result = await client.SiAuthorizeAsync(new RequestObjectParameters
 
 ```csharp
 var sms = JsonSerializer.Deserialize<MtsSmsOtpNotification>(requestBody)!;
-await client.VerifySmsCodeAsync(sms.SmsOtpEndpoint!, codeFromUser);
+// Перегрузка с нотификацией учитывает шаблон `send` (у оператора имя поля кода может отличаться):
+await client.VerifySmsCodeAsync(sms, codeFromUser);
 ```
 
 ### 5. Итоговая нотификация и валидация id_token

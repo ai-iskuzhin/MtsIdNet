@@ -3,6 +3,26 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [1.0.0] - 2026-07-23
+
+First stable release. The SDK has driven the full MTS Mobile ID SI/CIBA flow — including the SMS-OTP
+fallback and `id_token` validation — end to end in production, so the API is now considered stable.
+
+### Added
+- **Docs for full integrator knowledge** (`docs/mts-id-api.md` + both READMEs): mermaid sequence diagrams
+  for the push happy path and the SMS-OTP fallback, and a prominent registration warning — you must
+  register `notification_uri`, `sms_otp_notification_uri` **and** the JWKS URL at Mobile ID onboarding;
+  `sms_otp_notification_uri` is a *separate* registration, and without it the SMS-OTP fallback notification
+  never fires (a non-completed push just expires as `access_denied` / `client timeout`).
+- READMEs now recommend the `VerifySmsCodeAsync(MtsSmsOtpNotification, …)` overload (honors the `send`
+  template) and document the failure branch (`MtsNotification.IsSuccess` / `Error`) and the
+  `X-Mobileid-Request-Id` / `X-Mobileid-Transaction-Id` support headers.
+
+### Changed
+- No API changes since `0.1.0-preview.2`; the surface is promoted to stable as-is.
+
+[1.0.0]: https://github.com/ai-iskuzhin/MtsIdNet/releases/tag/v1.0.0
+
 ## [0.1.0-preview.2] - 2026-07-21
 
 Surface Mobile ID failure details and support-correlation headers, and honor the operator-specific
