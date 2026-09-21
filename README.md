@@ -163,7 +163,15 @@ KycMatchResult match = await client.KycMatchAsync(note.AccessToken!, new KycMatc
 - `MtsIdTokenValidationException` — id_token не прошёл проверку.
 - `MtsIdUnsupportedValueException` — Mobile ID вернул значение перечисления (`amr`/`acr`/статус KYC), которое SDK ещё не поддерживает. Текст ошибки содержит ссылку на issue-трекер — сообщите о новом значении.
 
-Поля с фиксированным набором значений (`amr`, `acr`, статусы KYC) представлены **enum**-ами; неизвестное значение приводит к `MtsIdUnsupportedValueException` (а не к «тихому» `Unknown`).
+Поля с фиксированным набором значений (`amr`, `acr`, статусы KYC) представлены **enum**-ами; `MtsEnum.Parse*` на неизвестном значении бросает `MtsIdUnsupportedValueException` (а не возвращает «тихий» `Unknown`).
+
+Исключение — проверка id_token. `IdTokenValidator` читает `amr` мягко: неизвестное значение становится `MtsAmr.Unknown`, а исходная строка остаётся в `IdToken.AuthenticationMethodsRaw`. `amr` лишь сообщает, каким способом абонент подтвердил вход, и токен к этому моменту уже прошёл проверку подписи, `iss`, `aud`, `nonce` и `exp`, — новое значение оператора не должно стоить завершённой (и оплаченной) верификации. `acr` — уровень доверия, поэтому неизвестное значение по-прежнему не проходит проверку по `acr_values`.
+
+### Замечания по SMS-OTP (важно для продакшена)
+
+- **`amr = OTP_OK`.** Шлюз-агрегатор сообщает об успешном SMS-OTP как `SMS_OTP` для абонентов МТС и как `OTP_OK` для остальных операторов (наблюдалось на Tele2). SDK принимает обе строки как `MtsAmr.SmsOtp`.
+- **TLS оператора.** `smsotp_endpoint` ведёт на хост *оператора абонента* (`m-c.t2.ru`, `mobileid.megafon.ru`, `aggrmobileid.beeline.ru`, …), а не на базовый адрес Mobile ID. МегаФон 17.09.2026 перевёл `mobileid.megafon.ru` на корневой сертификат Минцифры (`Russian Trusted Root CA`): среда без российских корней получает `UntrustedRoot` → `MtsIdTransportException` ровно на том запросе, где пользователь уже ввёл верный код. Добавьте этот корень в доверенные **для того `HttpClient`, которым создан `MtsIdClient`**, а не для всей машины.
+- **OTP-сессия одноразовая.** После принятого кода повторная отправка отвечает `404` `invalid_request` / «sms session not found» (`MtsIdApiException`). Это мёртвая сессия, а не неверный код — не списывайте за неё попытку пользователя.
 
 ## Целевые платформы
 

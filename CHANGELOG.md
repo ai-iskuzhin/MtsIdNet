@@ -3,6 +3,37 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [1.1.0] - 2026-09-21
+
+Fixes a production data-loss bug: a completed, billed verification could be discarded over an `amr`
+spelling the SDK did not map.
+
+### Fixed
+- **`amr = OTP_OK` is now recognised as a completed SMS-OTP leg.** The aggregation gateway sends
+  `SMS_OTP` for MTS subscribers but `OTP_OK` for the other operators behind it (observed on Tele2).
+  `ParseAmr` threw `MtsIdUnsupportedValueException` on it, which aborted `IdTokenValidator.Validate` for
+  an otherwise valid, correctly signed `id_token` — so every Tele2 subscriber who completed the SMS-OTP
+  fallback was recorded as a failure.
+- **`IdTokenValidator` no longer discards a valid token over an unmapped `amr`.** `amr` is informational
+  and the token has already passed signature, `iss`, `aud`, `nonce` and `exp` by the time it is read, so
+  an unmapped value now becomes `MtsAmr.Unknown` instead of throwing. `acr` is the trust level, so an
+  unmapped value there still fails the `acr_values` check — with the ordinary
+  `MtsIdTokenValidationException` rather than an unsupported-value error.
+
+### Added
+- `MtsAmr.Unknown` — an `amr` the SDK does not map yet, produced only by the lenient readers.
+- `MtsEnum.TryParseAmr` / `MtsEnum.TryParseAcr` — non-throwing readers. `ParseAmr` / `ParseAcr` keep
+  throwing, so existing callers are unaffected.
+- `IdToken.AcrRaw` / `IdToken.AuthenticationMethodsRaw` — the raw claims as sent, so a new operator value
+  can be logged and reported even when it isn't mapped.
+- Docs for two SMS-OTP traps that cost real verifications, on `VerifySmsCodeAsync` and in both READMEs:
+  `smsotp_endpoint` lives on the *subscriber's* operator, so the client's `HttpClient` may need the
+  Минцифры `Russian Trusted Root CA` (MegaFon moved `mobileid.megafon.ru` onto it on 2026-09-17); and the
+  OTP session is single-use, so the `404` / `"sms session not found"` after an accepted code is a spent
+  session, not a wrong code.
+
+[1.1.0]: https://github.com/ai-iskuzhin/MtsIdNet/releases/tag/v1.1.0
+
 ## [1.0.0] - 2026-07-23
 
 First stable release. The SDK has driven the full MTS Mobile ID SI/CIBA flow — including the SMS-OTP

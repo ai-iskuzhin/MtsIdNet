@@ -8,6 +8,13 @@ namespace MtsIdNet;
 /// checks the spec requires (issuer, audience/azp, expiry, nonce, acr). Throws
 /// <see cref="MtsIdTokenValidationException"/> on any failure.
 /// </summary>
+/// <remarks>
+/// The enum-valued claims are read leniently: an <c>amr</c> the SDK does not map yet becomes
+/// <see cref="MtsAmr.Unknown"/> rather than an exception, because <c>amr</c> only reports which
+/// confirmation method completed and a token that passes every security check must not be thrown away
+/// over it. <c>acr</c> is the trust level, so an unmapped value there still fails the
+/// <c>acr_values</c> check. Both raw claims are returned on <see cref="IdToken"/>.
+/// </remarks>
 public static class IdTokenValidator
 {
     /// <summary>Validates <paramref name="idToken"/> with the MTS public <paramref name="keys"/> and returns its claims.</summary>
@@ -90,16 +97,22 @@ public static class IdTokenValidator
             throw new MtsIdTokenValidationException("id_token nonce does not match the request.");
         }
 
+        // acr/amr are read leniently here: the token is already authenticated by its signature, iss, aud,
+        // nonce and exp, so a Mobile ID value the SDK doesn't map yet must not discard a completed, paid
+        // verification. Both raw claims are surfaced on the result so callers can log the new value and
+        // report it. (MtsEnum.ParseAcr/ParseAmr still throw for callers that want the strict reading.)
         var acrRaw = GetString(payload, "acr");
-        // Unknown acr/amr values throw MtsIdUnsupportedValueException (with the issue link) — fail loud
-        // rather than silently mishandle a Mobile ID value the SDK doesn't map yet.
-        var acr = acrRaw is null ? (MtsAcr?)null : MtsEnum.ParseAcr(acrRaw);
-        if (parameters.ExpectedAcrValues is { Count: > 0 } expected && acr is { } a && !expected.Contains(a))
+        var acrKnown = MtsEnum.TryParseAcr(acrRaw, out var parsedAcr);
+        var acr = acrRaw is null || !acrKnown ? (MtsAcr?)null : parsedAcr;
+        if (parameters.ExpectedAcrValues is { Count: > 0 } expected && acrRaw is not null && (!acrKnown || !expected.Contains(parsedAcr)))
         {
+            // An acr the SDK cannot map is, by definition, not one of the requested levels — and acr is
+            // the trust level, so it is checked, not waved through.
             throw new MtsIdTokenValidationException($"id_token acr '{acrRaw}' was not among the requested acr_values.");
         }
 
-        var amr = ReadStringOrArray(payload, "amr").Select(MtsEnum.ParseAmr).ToList();
+        var amrRaw = ReadStringOrArray(payload, "amr");
+        var amr = amrRaw.Select(v => MtsEnum.TryParseAmr(v, out var m) ? m : MtsAmr.Unknown).ToList();
 
         return new IdToken
         {
@@ -109,7 +122,9 @@ public static class IdTokenValidator
             AuthorizedParty = azp,
             Nonce = nonce,
             Acr = acr,
+            AcrRaw = acrRaw,
             AuthenticationMethods = amr,
+            AuthenticationMethodsRaw = amrRaw,
             ExpiresAt = exp,
             IssuedAt = ReadUnixTime(payload, "iat") ?? default,
             AuthTime = ReadUnixTime(payload, "auth_time"),

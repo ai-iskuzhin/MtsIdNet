@@ -20,11 +20,20 @@ public sealed record IdToken
     /// <summary>The nonce echoed from the request object (<c>nonce</c>).</summary>
     public string? Nonce { get; init; }
 
-    /// <summary>Authentication context class / trust level (<c>acr</c>).</summary>
+    /// <summary>Authentication context class / trust level (<c>acr</c>), when the SDK maps its value.</summary>
     public MtsAcr? Acr { get; init; }
 
-    /// <summary>The authentication methods used (<c>amr</c>).</summary>
+    /// <summary>The raw <c>acr</c> claim as sent, whether or not the SDK maps it.</summary>
+    public string? AcrRaw { get; init; }
+
+    /// <summary>
+    /// The authentication methods used (<c>amr</c>). An entry the SDK does not map yet reads as
+    /// <see cref="MtsAmr.Unknown"/>; see <see cref="AuthenticationMethodsRaw"/> for its wire value.
+    /// </summary>
     public IReadOnlyList<MtsAmr> AuthenticationMethods { get; init; } = [];
+
+    /// <summary>The raw <c>amr</c> claim as sent, positionally aligned with <see cref="AuthenticationMethods"/>.</summary>
+    public IReadOnlyList<string> AuthenticationMethodsRaw { get; init; } = [];
 
     /// <summary>Expiry (<c>exp</c>).</summary>
     public DateTimeOffset ExpiresAt { get; init; }

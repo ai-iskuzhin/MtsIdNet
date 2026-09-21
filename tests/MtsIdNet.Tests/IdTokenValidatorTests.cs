@@ -48,23 +48,62 @@ public sealed class IdTokenValidatorTests
         Assert.Contains(ClientId, result.Audiences);
         Assert.Equal(Nonce, result.Nonce);
         Assert.Equal(MtsAcr.Standard, result.Acr);
+        Assert.Equal("2", result.AcrRaw);
         Assert.Equal([MtsAmr.SimPush], result.AuthenticationMethods);
+        Assert.Equal(["SIM_OK"], result.AuthenticationMethodsRaw);
     }
 
     [Fact]
-    public void Validate_throws_with_issue_link_on_an_unmapped_amr()
+    public void Validate_accepts_the_OTP_OK_spelling_of_a_completed_SMS_OTP_leg()
+    {
+        // The aggregation gateway sends "OTP_OK" (not "SMS_OTP") for a non-MTS subscriber — observed on
+        // Tele2. Rejecting the token over it discards a verification the subscriber already completed.
+        var now = DateTimeOffset.UtcNow;
+        using var rsa = RSA.Create(2048);
+        var jwks = MtsJsonWebKeySet.ForRsaPublicKey(rsa, "rsa1");
+        var claims = ValidClaims(now);
+        claims["amr"] = new[] { "OTP_OK" };
+        var token = SignIdToken(rsa, "rsa1", claims);
+
+        var result = IdTokenValidator.Validate(token, jwks, Parameters(), now);
+
+        Assert.Equal([MtsAmr.SmsOtp], result.AuthenticationMethods);
+        Assert.Equal(["OTP_OK"], result.AuthenticationMethodsRaw);
+    }
+
+    [Fact]
+    public void Validate_keeps_an_unmapped_amr_instead_of_discarding_a_valid_token()
     {
         var now = DateTimeOffset.UtcNow;
         using var rsa = RSA.Create(2048);
         var jwks = MtsJsonWebKeySet.ForRsaPublicKey(rsa, "rsa1");
         var claims = ValidClaims(now);
-        claims["amr"] = new[] { "TELEPATHY_OK" }; // a value the SDK doesn't map
+        claims["amr"] = new[] { "SIM_OK", "TELEPATHY_OK" }; // one mapped, one the SDK doesn't map
         var token = SignIdToken(rsa, "rsa1", claims);
 
-        var ex = Assert.Throws<MtsIdUnsupportedValueException>(() => IdTokenValidator.Validate(token, jwks, Parameters(), now));
-        Assert.Equal("amr", ex.Field);
-        Assert.Equal("TELEPATHY_OK", ex.Value);
-        Assert.Contains("github.com/ai-iskuzhin/MtsIdNet/issues/new", ex.Message);
+        var result = IdTokenValidator.Validate(token, jwks, Parameters(), now);
+
+        Assert.Equal([MtsAmr.SimPush, MtsAmr.Unknown], result.AuthenticationMethods);
+        Assert.Equal(["SIM_OK", "TELEPATHY_OK"], result.AuthenticationMethodsRaw);
+    }
+
+    [Fact]
+    public void Validate_surfaces_the_raw_acr_and_rejects_an_unmapped_one_against_acr_values()
+    {
+        var now = DateTimeOffset.UtcNow;
+        using var rsa = RSA.Create(2048);
+        var jwks = MtsJsonWebKeySet.ForRsaPublicKey(rsa, "rsa1");
+        var claims = ValidClaims(now);
+        claims["acr"] = "9"; // an unmapped trust level is not one of the levels we asked for
+        var token = SignIdToken(rsa, "rsa1", claims);
+
+        var ex = Assert.Throws<MtsIdTokenValidationException>(() => IdTokenValidator.Validate(token, jwks, Parameters(), now));
+        Assert.Contains("acr_values", ex.Message);
+
+        // …but with no acr_values requested there is nothing to contradict, so the token stands.
+        var result = IdTokenValidator.Validate(token, jwks, Parameters() with { ExpectedAcrValues = null }, now);
+        Assert.Null(result.Acr);
+        Assert.Equal("9", result.AcrRaw);
     }
 
     [Fact]

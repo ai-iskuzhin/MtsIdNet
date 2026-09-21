@@ -110,6 +110,30 @@ public sealed class MtsIdClient
     /// Submits the user-entered SMS code to the dynamic <c>smsotp_endpoint</c> from an
     /// <see cref="MtsSmsOtpNotification"/>. Returns when Mobile ID accepts the code (HTTP 200).
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The endpoint is <b>not</b> on the Mobile ID base address: the gateway hands out a URL on the
+    /// subscriber's own operator (observed: <c>idgw.mobileid.mts.ru</c>, <c>m-c.t2.ru</c>,
+    /// <c>mobileid.megafon.ru</c>, <c>aggrmobileid.beeline.ru</c>). Two consequences for the
+    /// <c>HttpClient</c> you construct this client with:
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description>
+    /// <b>TLS trust.</b> Those hosts are not all on public CAs. MegaFon moved <c>mobileid.megafon.ru</c>
+    /// onto the Минцифры <c>Russian Trusted Root CA</c> on 2026-09-17; a container whose trust store
+    /// carries only the public roots then fails the handshake with <c>UntrustedRoot</c>, surfacing here as
+    /// <see cref="MtsIdTransportException"/> — on the one request where the user has already typed a
+    /// correct code. If you serve RU subscribers, add that root as an extra trust anchor for this client
+    /// (scope it to this client rather than the machine's store).
+    /// </description></item>
+    /// <item><description>
+    /// <b>The OTP session is single-use.</b> Once Mobile ID accepts a code, the endpoint stops existing:
+    /// a resubmission answers <c>404</c> with <c>invalid_request</c> / "sms session not found", raising
+    /// <see cref="MtsIdApiException"/>. That is a dead session, not a wrong code — do not spend one of the
+    /// user's attempts on it.
+    /// </description></item>
+    /// </list>
+    /// </remarks>
     /// <param name="smsOtpEndpoint">The absolute URL from the SMS-OTP notification.</param>
     /// <param name="verifyCode">The code the user entered.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

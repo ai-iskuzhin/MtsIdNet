@@ -33,7 +33,9 @@ OpenID Connect**. You register to receive a `client_id` and publish your JWKS.
 - **DI (Device Initiated)** — redirect-based; not used here.
 
 Confirmation methods (best-effort, by `acr_values` priority): SIM push → USSD → SMS-OTP. `amr` in the
-id_token reports which one completed: `SEAM_OK`, `SIM_OK`, `USSD_OK`, `SMS_OTP`.
+id_token reports which one completed: `SEAM_OK`, `SIM_OK`, `USSD_OK`, `SMS_OTP` — and `OTP_OK`, which is
+how the gateway spells a completed SMS-OTP leg for a non-MTS subscriber (observed on Tele2). Treat
+`OTP_OK` and `SMS_OTP` as the same method.
 
 ## 3. Base URLs & endpoints
 
@@ -113,6 +115,16 @@ sequenceDiagram
     MID->>SP: POST notification_uri { id_token, ... }
     SP-->>MID: 204
 ```
+
+> **`smsotp_endpoint` is a host on the subscriber's own operator**, not the Mobile ID base address —
+> `idgw.mobileid.mts.ru`, `m-c.t2.ru`, `mobileid.megafon.ru`, `aggrmobileid.beeline.ru` have all been
+> observed. Two things follow. **(1) TLS:** they are not all on public CAs — MegaFon moved
+> `mobileid.megafon.ru` onto the Минцифры `Russian Trusted Root CA` on 2026-09-17, so a host without the
+> Russian roots gets `UntrustedRoot` on exactly the request where the user has already typed a correct
+> code. Trust that root on the `HttpClient` behind `MtsIdClient` (scoped there, not machine-wide).
+> **(2) One shot:** once a code is accepted the endpoint is gone — a resubmission returns `404`
+> `invalid_request` / `"sms session not found"`. That is a spent session, not a wrong code; do not charge
+> the user an attempt for it.
 
 **Failure** — a result notification with **no `id_token`** is a decline/timeout/error, not a success:
 `{ auth_req_id, error, error_description, correlation_id }` (e.g. `access_denied` / `client timeout`). Use

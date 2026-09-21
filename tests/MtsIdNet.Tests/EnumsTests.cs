@@ -15,6 +15,32 @@ public sealed class EnumsTests
         Assert.Equal(wire, value.ToWire());
     }
 
+    [Fact]
+    public void Amr_accepts_OTP_OK_as_an_alias_for_SMS_OTP()
+    {
+        // Sent by the aggregation gateway for a completed SMS-OTP leg on a non-MTS subscriber (Tele2).
+        // It is an inbound alias only: SmsOtp still serializes back as the canonical "SMS_OTP".
+        Assert.Equal(MtsAmr.SmsOtp, MtsEnum.ParseAmr("OTP_OK"));
+        Assert.True(MtsEnum.TryParseAmr("OTP_OK", out var amr));
+        Assert.Equal(MtsAmr.SmsOtp, amr);
+        Assert.Equal("SMS_OTP", MtsAmr.SmsOtp.ToWire());
+    }
+
+    [Fact]
+    public void TryParse_reports_an_unmapped_value_instead_of_throwing()
+    {
+        Assert.False(MtsEnum.TryParseAmr("FACE_ID", out var amr));
+        Assert.Equal(MtsAmr.Unknown, amr);
+
+        Assert.False(MtsEnum.TryParseAcr("9", out _));
+    }
+
+    [Fact]
+    public void Unknown_amr_has_no_wire_form()
+    {
+        Assert.Throws<MtsIdUnsupportedValueException>(() => MtsAmr.Unknown.ToWire());
+    }
+
     [Theory]
     [InlineData("2", MtsAcr.Standard)]
     [InlineData("3", MtsAcr.PushPin)]

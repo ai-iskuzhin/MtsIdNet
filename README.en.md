@@ -136,9 +136,30 @@ KycMatchResult match = await client.KycMatchAsync(note.AccessToken!, new KycMatc
 All errors derive from `MtsIdException`: `MtsIdTransportException`, `MtsIdApiException`
 (`Error`/`ErrorDescription`/`StatusCode`), `MtsIdProtocolException`, `MtsIdTokenValidationException`.
 
-Fixed-value fields (`amr`, `acr`, KYC match statuses) are modeled as **enums**; an unmapped value throws
-`MtsIdUnsupportedValueException` (rather than a silent `Unknown`), and its message links the issue tracker
-so the new value can be reported.
+Fixed-value fields (`amr`, `acr`, KYC match statuses) are modeled as **enums**; `MtsEnum.Parse*` throws
+`MtsIdUnsupportedValueException` on an unmapped value (rather than returning a silent `Unknown`), and its
+message links the issue tracker so the new value can be reported.
+
+id_token validation is the exception. `IdTokenValidator` reads `amr` leniently: an unmapped value becomes
+`MtsAmr.Unknown` and the wire string is kept in `IdToken.AuthenticationMethodsRaw`. `amr` only reports
+*which* confirmation method completed, and by then the token has already passed signature, `iss`, `aud`,
+`nonce` and `exp` — a new operator string must not cost a completed (and billed) verification. `acr` is
+the trust level, so an unmapped value there still fails the `acr_values` check.
+
+### SMS-OTP notes (production-relevant)
+
+- **`amr = OTP_OK`.** The aggregation gateway reports a completed SMS-OTP leg as `SMS_OTP` for MTS
+  subscribers and as `OTP_OK` for the other operators behind it (observed on Tele2). Both map to
+  `MtsAmr.SmsOtp`.
+- **Operator TLS.** `smsotp_endpoint` points at the *subscriber's own operator* (`m-c.t2.ru`,
+  `mobileid.megafon.ru`, `aggrmobileid.beeline.ru`, …), not at the Mobile ID base address. On 2026-09-17
+  MegaFon moved `mobileid.megafon.ru` onto the Минцифры `Russian Trusted Root CA`: an environment without
+  the Russian roots fails with `UntrustedRoot` → `MtsIdTransportException`, on the one request where the
+  user has already typed a correct code. Add that root as an extra trust anchor **for the `HttpClient` you
+  build `MtsIdClient` with**, not for the whole machine.
+- **The OTP session is single-use.** After an accepted code, a resubmission answers `404`
+  `invalid_request` / "sms session not found" (`MtsIdApiException`). That is a dead session, not a wrong
+  code — do not spend one of the user's attempts on it.
 
 ## Targets
 
